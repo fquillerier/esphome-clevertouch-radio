@@ -79,7 +79,7 @@ external_components:
   - source: github://jbacklun/esphome-clevertouch-radio
     components: [clevertouch_radio]
     # To stay on a tested release instead of the latest code:
-    # source: github://jbacklun/esphome-clevertouch-radio@v1.0.0
+    # source: github://jbacklun/esphome-clevertouch-radio@v1.0.1
 
 # The schedules need a clock. SNTP keeps working when Home Assistant is down
 # (the "homeassistant" time platform would not).
@@ -97,7 +97,9 @@ spi:
 # two pins depend on your wiring. The component corrects the frequency itself
 # (CC1101 modules' crystals are typically tens of kHz off): it learns the
 # correction from the radiators' packets, applies it 30 s after boot and then
-# narrows the filter to the E3's 102 kHz.
+# narrows the filter to the E3's 102 kHz. The correction is added to
+# "frequency"; change that only if pairing never hears the radiator (README:
+# "If the radiator never shows up").
 cc1101:
   id: radio
   cs_pin: GPIO5

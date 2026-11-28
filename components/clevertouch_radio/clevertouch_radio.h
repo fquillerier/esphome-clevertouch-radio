@@ -295,7 +295,9 @@ class ClevertouchRadiator : public climate::Climate {
   uint32_t pend_ms_{0};  // a change is being pushed (0 = none)
 
   // Last seen on the radio.
-  uint32_t ctrl_id_{0};      // the controller this radiator reports to
+  uint32_t ctrl_id_{0};     // the controller this radiator reports to
+  uint32_t lone_01_ms_{0};  // an 01 to another controller with no report heard before it
+  uint32_t lone_01_to_{0};
   uint32_t join_ms_{0};      // just paired, no report yet (polled until it reports)
   bool new_pairing_{false};  // paired since boot, no report since
   bool local_seen_{false};   // a change made at its buttons, reported but not yet acknowledged
@@ -330,6 +332,7 @@ class ClevertouchHub : public Component, public cc1101::CC1101Listener {
   void set_reply_delay(uint32_t ms) { this->reply_delay_ms_ = ms; }
   // How long to only listen after boot (for an E3 to show itself). 0 without an E3.
   void set_listen_after_boot(uint32_t ms) { this->listen_after_boot_ms_ = ms; }
+  void set_base_frequency(float hz) { this->base_hz_ = hz; }
   void set_fahrenheit(bool f) { set_unit_fahrenheit(f); }
   void set_12h(bool on) { set_time_12h(on); }
   // Devices not to list or log as unconfigured (e.g. another ESP's radiators).
@@ -384,7 +387,9 @@ class ClevertouchHub : public Component, public cc1101::CC1101Listener {
   uint32_t index_(ClevertouchRadiator *r) const;
   void retune_(float hz);
   void calibrate_(float freq_offset);
+  void apply_calibration_();  // the average of the packets so far
   uint32_t own_id_();
+  uint32_t mac_id_();  // F14F + the MAC's last two bytes
   // "F1ABCDEF (learned)", "... (from the YAML)", "... (from the MAC, not used yet)".
   void publish_controller_id_();
   ClevertouchRadiator *find_(uint32_t radio_id);
@@ -419,6 +424,8 @@ class ClevertouchHub : public Component, public cc1101::CC1101Listener {
     bool ready;
   };
   ESPPreferenceObject cal_pref_;
+  ESPPreferenceObject base_pref_;  // the frequency (kHz) the stored correction is relative to
+  float base_hz_{868.35e6f};       // the cc1101's frequency from the YAML
   CalStore cal_{0, false};
   bool cal_applied_{false};
   float cal_sum_{0};

@@ -1,5 +1,6 @@
 """CleverTouch (Touch E3) radiators over 868 MHz with a CC1101, without the E3."""
 
+import logging
 import re
 
 import esphome.codegen as cg
@@ -19,6 +20,7 @@ from esphome.components import (
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_DEVICE_ID,
+    CONF_FREQUENCY,
     CONF_ID,
     CONF_NAME,
     CONF_TIME_ID,
@@ -36,6 +38,9 @@ from esphome.const import (
     UNIT_KILOWATT_HOURS,
     UNIT_PERCENT,
 )
+from esphome.core import CORE
+
+_LOGGER = logging.getLogger(__name__)
 
 CODEOWNERS = []
 DEPENDENCIES = ["cc1101", "time"]
@@ -522,6 +527,20 @@ async def to_code(config):
     hub = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(hub, config)
     cg.add(hub.set_radio(await cg.get_variable(config[CONF_CC1101_ID])))
+    # The frequency correction is added to the cc1101's frequency from the YAML
+    # (868.35 MHz in the example); changing it is the manual way to find radiators
+    # a badly-off module doesn't hear before its first calibration.
+    base = 868.35e6
+    for rc in CORE.config.get("cc1101", []):
+        if rc[CONF_ID].id == config[CONF_CC1101_ID].id:
+            if 867.85e6 <= rc[CONF_FREQUENCY] <= 868.85e6:
+                base = rc[CONF_FREQUENCY]
+            else:
+                _LOGGER.warning(
+                    "clevertouch_radio: cc1101 frequency %.3f MHz is not near 868.35 MHz; using 868.35 MHz",
+                    rc[CONF_FREQUENCY] / 1e6,
+                )
+    cg.add(hub.set_base_frequency(base))
     cg.add(hub.set_time(await cg.get_variable(config[CONF_TIME_ID])))
     if CONF_CONTROLLER_ID in config:
         cg.add(hub.set_controller_id(config[CONF_CONTROLLER_ID]))

@@ -26,7 +26,6 @@ static const uint32_t PAIRING_MS = 120000;
 // but stayed silent until its next regular report.
 static const uint32_t ACCEPT_DELAY_MS = 530;
 static const uint32_t NOTICE_MS = 60000;
-static const float NOMINAL_HZ = 868.35e6f;
 // Front panel temperature limit 90 / 75 / 60 C, sent as the power limit in e1.
 static const uint8_t LIMITS[3] = {0x64, 0x46, 0x37};
 static const int SET_OFF = 0x140;                 // 0 C, sent with "off"
@@ -849,10 +848,42 @@ void ClevertouchHub::setup() {
   this->cal_pref_ = global_preferences->make_preference<CalStore>(fnv1_hash("yali_radio_cal"), true);
   if (!this->cal_pref_.load(&this->cal_))
     this->cal_ = {0, false};
+  // The correction is relative to the cc1101's frequency in the YAML. After a
+  // change there (someone trying other frequencies to find radiators that a
+  // badly-off module doesn't hear), a calibrated ESP stays where it found the
+  // radiators: the same tuning, from the new starting point.
+  uint32_t base_khz = (uint32_t) lroundf(this->base_hz_ / 1000.0f);
+  uint32_t stored_khz = 0;
+  this->base_pref_ = global_preferences->make_preference<uint32_t>(fnv1_hash("yali_radio_base"), true);
+  if (!this->base_pref_.load(&stored_khz))
+    stored_khz = 868350;  // 1.0.0 stored none: its correction is relative to 868.35 MHz
+  if (stored_khz != base_khz) {
+    if (this->cal_.ready) {
+      float corr = this->cal_.corr + ((float) stored_khz - (float) base_khz) * 1000.0f;
+      this->cal_ = fabsf(corr) <= 200e3f ? CalStore{corr, true} : CalStore{0, false};
+      this->cal_pref_.save(&this->cal_);
+      ESP_LOGW(TAG, "frequency in the YAML changed (%u -> %u kHz): correction now %.1f kHz", (unsigned) stored_khz,
+               (unsigned) base_khz, this->cal_.corr / 1000);
+    }
+    this->base_pref_.save(&base_khz);
+  }
   this->scan_base_ = this->cal_.ready ? this->cal_.corr : 0;
   this->ctrl_pref_ = global_preferences->make_preference<uint32_t>(fnv1_hash("yali_radio_ctrl"), true);
   if (!this->ctrl_pref_.load(&this->learned_controller_id_))
     this->learned_controller_id_ = 0;
+  // 1.0.0 made its ID from the MAC as F1 + the MAC's last three bytes, which
+  // radiators don't pair with, and stored it at the first pairing attempt.
+  // Dropped: radiators paired to it (if any) are still answered as the ID they
+  // report to, like the E3's.
+  uint8_t mac[6];
+  get_mac_address_raw(mac);
+  uint32_t old_mac_id = 0xf1000000 | (uint32_t) mac[3] << 16 | (uint32_t) mac[4] << 8 | mac[5];
+  if (this->learned_controller_id_ == old_mac_id && old_mac_id != this->mac_id_()) {
+    ESP_LOGW(TAG, "controller ID %08X (from the MAC by version 1.0.0) dropped: radiators don't pair with it",
+             (unsigned) old_mac_id);
+    this->learned_controller_id_ = 0;
+    this->ctrl_pref_.save(&this->learned_controller_id_);
+  }
   this->publish_controller_id_();
   for (auto *r : this->radiators_)
     r->setup_radiator(fnv1_hash(std::string("yali_radio_") + r->label()));
@@ -870,14 +901,13 @@ void ClevertouchHub::setup() {
 
 void ClevertouchHub::dump_config() {
   ESP_LOGCONFIG(TAG, "CleverTouch radio:");
-  if (this->config_controller_id_ != 0) {
-    ESP_LOGCONFIG(TAG, "  Controller ID: %08X", (unsigned) this->config_controller_id_);
-  } else {
-    ESP_LOGCONFIG(TAG, "  Controller ID: %08X (learned)", (unsigned) this->learned_controller_id_);
-  }
+  ESP_LOGCONFIG(TAG, "  Controller ID: %08X (%s)", (unsigned) this->own_id_(),
+                this->config_controller_id_ != 0    ? "from the YAML"
+                : this->learned_controller_id_ != 0 ? "learned"
+                                                    : "from the MAC, not used yet");
   ESP_LOGCONFIG(TAG, "  Reply delay: %u ms", (unsigned) this->reply_delay_ms_);
-  ESP_LOGCONFIG(TAG, "  Frequency correction: %.1f kHz (%s)", this->cal_.corr / 1000,
-                this->cal_.ready ? "calibrated" : "not calibrated yet");
+  ESP_LOGCONFIG(TAG, "  Frequency: %.3f MHz (from the cc1101 YAML), correction %.1f kHz (%s)", this->base_hz_ / 1e6f,
+                this->cal_.corr / 1000, this->cal_.ready ? "calibrated" : "not calibrated yet");
   for (auto *r : this->radiators_) {
     ESP_LOGCONFIG(TAG, "  Radiator %s: radio ID %08X, %.0f W, %s panel, %u schedule points", r->label(),
                   (unsigned) r->radio_id(), r->watts_, r->front_share_ < 1.0f ? "double" : "single",
@@ -897,6 +927,8 @@ bool ClevertouchHub::may_transmit(bool log_reason) {
     why = "another controller (the E3) was heard in the last 5 min";
   else if (this->listening_)
     why = "listening after boot";
+  else if (!this->cal_applied_)
+    why = "the frequency correction comes in 30 s after boot";
   else if (!this->time_->now().is_valid())
     why = "no clock yet (the answers carry the time)";
   if (why != nullptr && log_reason)
@@ -925,9 +957,15 @@ uint32_t ClevertouchHub::own_id_() {
     return this->config_controller_id_;
   if (this->learned_controller_id_ != 0)
     return this->learned_controller_id_;
+  return this->mac_id_();
+}
+
+uint32_t ClevertouchHub::mac_id_() {
+  // In the E3's range: radiators don't pair with just any ID (in a test
+  // F1686AD8 was ignored, F14F6AD8 taken; the E3 here is F14F8B6C).
   uint8_t mac[6];
   get_mac_address_raw(mac);
-  return 0xf1000000 | (uint32_t) mac[3] << 16 | (uint32_t) mac[4] << 8 | mac[5];
+  return 0xf14f0000 | (uint32_t) mac[4] << 8 | mac[5];
 }
 
 void ClevertouchHub::publish_controller_id_() {
@@ -1005,7 +1043,9 @@ void ClevertouchHub::tick_() {
 
   // Status, and the climate entities switch between mirroring the E3 and own state.
   std::string st;
-  if (this->pairing_ != nullptr)
+  if (this->radio_->is_failed())
+    st = "radio not working: check the CC1101 wiring";
+  else if (this->pairing_ != nullptr)
     st = std::string("pairing ") + this->pairing_->label() + ": put the radiator in pairing mode";
   else if (!this->notice_.empty())
     st = this->notice_;
@@ -1015,6 +1055,8 @@ void ClevertouchHub::tick_() {
     st = "monitoring (control off)";
   else if (this->listening_)
     st = "listening after boot";
+  else if (!this->cal_applied_)
+    st = "starting (the frequency correction comes in 30 s after boot)";
   else if (!time_ok)
     st = "waiting for the clock";
   else
@@ -1032,6 +1074,12 @@ void ClevertouchHub::tick_() {
 
   // Frequency: the stored correction 30 s after boot; if nothing valid is heard
   // for 10 min (radiators report every 2.5-4 min), scan +-150 kHz, 5 min each.
+  // Only with a radiator to hear (one with a radio ID) and not while pairing:
+  // before the first pairing, without an E3, silence is normal, and a scan
+  // would tune away from the radiator about to be paired.
+  bool expect_rx = false;
+  for (auto *r : this->radiators_)
+    expect_rx |= r->radio_id() != 0;
   if (!this->cal_applied_) {
     if (now - this->boot_ms_ > 30000) {
       this->cal_applied_ = true;
@@ -1039,9 +1087,10 @@ void ClevertouchHub::tick_() {
       this->scan_ms_ = now;
       ESP_LOGI(TAG, "frequency correction %.1f kHz (%s)", this->cal_.corr / 1000,
                this->cal_.ready ? "stored" : "not calibrated yet");
-      this->retune_(NOMINAL_HZ + this->cal_.corr);
+      this->retune_(this->base_hz_ + this->cal_.corr);
     }
-  } else if (now - this->last_rx_ms_ > 600000 && now - this->scan_ms_ > 300000) {
+  } else if (expect_rx && this->pairing_ == nullptr && now - this->last_rx_ms_ > 600000 &&
+             now - this->scan_ms_ > 300000) {
     static const float SCAN[5] = {0, -75e3f, 75e3f, -150e3f, 150e3f};
     if (this->cal_.ready)
       this->scan_base_ = this->cal_.corr;  // the stored correction stays in flash until a new one is found
@@ -1050,7 +1099,7 @@ void ClevertouchHub::tick_() {
     this->scan_ms_ = now;
     ESP_LOGW(TAG, "nothing received for %u s, scanning: correction %.0f kHz",
              (unsigned) ((now - this->last_rx_ms_) / 1000), this->cal_.corr / 1000);
-    this->retune_(NOMINAL_HZ + this->cal_.corr);
+    this->retune_(this->base_hz_ + this->cal_.corr);
   }
 
   // After boot, once the frequency correction is in: poll each radiator not
@@ -1076,7 +1125,8 @@ void ClevertouchHub::tick_() {
   // poll (19) about once a second until the radiator reports (the report is
   // answered with the new state), repeat that answer until the 01 ack, stop
   // when a report shows the new state. Gives up after 90 s; the next regular
-  // report is answered with the new state anyway.
+  // report is answered with the new state anyway. Only for a radiator heard in
+  // the last 20 min: one that is off isn't polled once a second for nothing.
   // Starts with another radiator each second, so one that doesn't answer can't
   // hold up the others.
   uint32_t polls = 0;
@@ -1122,6 +1172,13 @@ void ClevertouchHub::tick_() {
       r->pend_ms_ = std::max<uint32_t>(1, now);
       continue;
     }
+    if (r->last_df_ms_ == 0) {
+      // Not heard since boot or in 20 min (switched off, out of range, or
+      // paired to an ID our polls don't use yet): polls wouldn't reach it. Its
+      // next report is answered with the change; the 90 s start then.
+      r->pend_ms_ = std::max<uint32_t>(1, now);
+      continue;
+    }
     // Signed: a change from the schedule is stamped in refresh_() above, after "now".
     if ((int32_t) (now - r->pend_ms_) > (int32_t) CHANGE_TIMEOUT_MS) {
       ESP_LOGW(TAG, "%s: change not confirmed in 90 s; it goes with the next report", r->label());
@@ -1151,7 +1208,7 @@ void ClevertouchHub::tick_() {
       this->stop_pairing_("\"Control radiators\" was turned off");
     } else if (this->e3_active()) {
       this->stop_pairing_("another controller (the E3) was heard");
-    } else {
+    } else if (this->cal_applied_) {  // not before the frequency correction is in
       uint32_t id = this->own_id_();
       std::vector<uint8_t> e;
       if (this->beacon_n_ & 1) {
@@ -1175,7 +1232,9 @@ void ClevertouchHub::tick_() {
     std::string s;
     for (auto it = this->unknown_.begin(); it != this->unknown_.end();) {
       const Heard &h = it->second;
-      if (now - h.ms > 1800000) {
+      // Not heard for 30 min, or configured since (paired here: the frame it
+      // broadcast on entering pairing mode).
+      if (now - h.ms > 1800000 || this->find_(it->first) != nullptr) {
         it = this->unknown_.erase(it);
         continue;
       }
@@ -1227,9 +1286,9 @@ void ClevertouchHub::on_packet(const std::vector<uint8_t> &packet, float freq_of
   }
   ClevertouchRadiator *r = this->find_(from);
   if (r != nullptr) {
-    // Frequency calibration from our radiators only: they are the reference
-    // (hearing them, and being heard by them); an E3 or another ESP sits at its
-    // own crystal's offset.
+    // Radiators are the frequency reference (hearing them, and being heard by
+    // them); an E3 or another ESP sits at its own crystal's offset. Ours here,
+    // radiators not configured here below.
     if (p[5] == 0xc6)
       this->calibrate_(freq_offset);
     this->handle_radiator_(r, to, p, rssi);
@@ -1250,6 +1309,15 @@ void ClevertouchHub::on_packet(const std::vector<uint8_t> &packet, float freq_of
   // or an E3 talking to radiators we don't have) and its "d0" pairing beacon.
   if (from == this->own_id_() || from == ((this->own_id_() & 0x00ffffff) | 0xd0000000))
     return;
+  // Any radiator is a frequency reference: its reports (36 bytes, 39 with a
+  // timer) and acknowledgements (16), never a controller's frames (a pairing
+  // accept is also cmd 01, but 14 bytes): an E3 or another ESP sits at its own
+  // crystal's offset. Before its first pairing a fresh install has no radiator
+  // of its own, and uncalibrated its pairing beacon may be too far off to be
+  // heard.
+  bool radiator_frame = (cmd == 0xdf && (p.size() == 36 || p.size() == 39)) || (cmd == 0x01 && p.size() == 16);
+  if (p[5] == 0xc6 && radiator_frame)
+    this->calibrate_(freq_offset);
   if (std::find(this->ignored_.begin(), this->ignored_.end(), from) != this->ignored_.end())
     return;
   this->note_unknown_(from, to, p);
@@ -1297,6 +1365,18 @@ void ClevertouchHub::handle_radiator_(ClevertouchRadiator *r, uint32_t to, const
     } else if ((to & 0x00ffffff) != 0x00ffffff && r->join_ms_ == 0) {
       // Not ours: another controller answered, also if that wasn't heard here.
       // (An unpaired radiator broadcasts an 01, and one follows pairing.)
+      // Only shortly after a report (an E3 repeats its answer about once a
+      // second until the ack; up to 4 s seen) and not while pairing it: a
+      // paired radiator also sends one 01 to its controller when it enters
+      // pairing mode, which isn't an answer.
+      if (r->last_df_ms_ == 0 || now - r->last_df_ms_ > 10000 || this->pairing_ == r) {
+        // Unless its report was only missed here: then the report confirming
+        // the answer follows within ~0.1 s (below). After the pairing one, none.
+        r->lone_01_ms_ = this->pairing_ == r ? 0 : std::max<uint32_t>(1, now);
+        r->lone_01_to_ = to;
+        ESP_LOGD(TAG, "%s: 01 to %08X without a report (pairing mode?), not an answer", r->label(), (unsigned) to);
+        return;
+      }
       this->controller_heard_(to, r, "answered");
       bool reported = r->last_df_ms_ != 0 && now - r->last_df_ms_ < 2000;
       if (reported && (r->last_ans_ms_ == 0 || now - r->last_ans_ms_ > 3000)) {
@@ -1309,6 +1389,13 @@ void ClevertouchHub::handle_radiator_(ClevertouchRadiator *r, uint32_t to, const
   }
   if (cmd != 0xdf)
     return;
+  if (r->lone_01_ms_ != 0) {
+    // That 01, and now the report that follows an answer: the other controller
+    // answered a report that wasn't heard here.
+    if (now - r->lone_01_ms_ < 1000 && to == r->lone_01_to_ && this->pairing_ != r)
+      this->controller_heard_(to, r, "answered");
+    r->lone_01_ms_ = 0;
+  }
   // Read by fixed offsets: check the tag layout first (another radiator model
   // could send its tags in another order); never answer what isn't understood.
   if (p.size() != 36 || p[15] != 0x4b || p[18] != 0x8a || p[22] != 0xe1 || p[27] != 0xda) {
@@ -1693,6 +1780,19 @@ void ClevertouchHub::start_pairing(ClevertouchRadiator *r) {
   this->pairing_ = r;
   this->pairing_until_ = millis() + PAIRING_MS;
   this->beacon_n_ = 1;
+  // Not calibrated yet, but a radiator was heard: on its frequency before the first beacon.
+  if (this->cal_applied_ && !this->cal_.ready && this->cal_n_ > 0)
+    this->apply_calibration_();
+  // A scan (nothing heard for 10 min) has moved the tuning: back to the stored
+  // correction (or none) for the beacon and the radiator's frames.
+  if (this->cal_applied_ && !this->cal_.ready && this->scan_i_ != 0) {
+    if (!this->cal_pref_.load(&this->cal_))
+      this->cal_ = {0, false};
+    this->scan_i_ = 0;
+    this->scan_ms_ = millis();
+    ESP_LOGI(TAG, "frequency scan stopped for pairing: correction %.1f kHz", this->cal_.corr / 1000);
+    this->retune_(this->base_hz_ + this->cal_.corr);
+  }
   if (r->pair_switch_ != nullptr)
     r->pair_switch_->publish_state(true);
   ESP_LOGI(TAG, "pairing %s as controller %08X for 2 min: put the radiator in pairing mode now", r->label(),
@@ -1754,21 +1854,29 @@ void ClevertouchHub::handle_join_(uint32_t radio_id) {
   if (r->pair_switch_ != nullptr)
     r->pair_switch_->publish_state(false);
   r->publish_radio_id_();
+  this->last_list_ms_ = millis() - 60001;  // "Unconfigured devices heard" without it, at the next tick
   this->set_notice_(str_sprintf("paired %s: radio ID %08X", r->label(), (unsigned) radio_id));
   ESP_LOGI(TAG, "paired %08X as %s (add radio_id: %08X to the YAML to keep it on a reflash)", (unsigned) radio_id,
            r->label(), (unsigned) radio_id);
 }
 
 void ClevertouchHub::calibrate_(float freq_offset) {
-  // From our radiators' packets: after 8 packets the first time, then every 32
+  // From radiators' packets: after 8 packets the first time, then every 32
   // packets if the average is more than 3 kHz off. offset = signal - tuned.
+  // Pairing without a calibration: the radiator's one frame on entering pairing
+  // mode, as a fresh install in a quiet house may hear nothing else.
   if (!this->cal_applied_)
     return;
   this->cal_sum_ += freq_offset;
   this->cal_n_++;
-  if (this->cal_n_ < (this->cal_.ready ? 32 : 8))
+  if (this->cal_n_ < (this->cal_.ready ? 32 : this->pairing_ != nullptr ? 1 : 8))
     return;
-  float avg = this->cal_sum_ / this->cal_n_;
+  this->apply_calibration_();
+}
+
+void ClevertouchHub::apply_calibration_() {
+  int n = this->cal_n_;
+  float avg = this->cal_sum_ / n;
   this->cal_sum_ = 0;
   this->cal_n_ = 0;
   if (this->cal_.ready && fabsf(avg) <= 3000)
@@ -1776,8 +1884,9 @@ void ClevertouchHub::calibrate_(float freq_offset) {
   this->cal_.corr = std::max(-200e3f, std::min(200e3f, this->cal_.corr + avg));
   this->cal_.ready = true;
   this->cal_pref_.save(&this->cal_);
-  ESP_LOGI(TAG, "frequency correction now %.1f kHz (average offset %.1f kHz)", this->cal_.corr / 1000, avg / 1000);
-  this->retune_(NOMINAL_HZ + this->cal_.corr);
+  ESP_LOGI(TAG, "frequency correction now %.1f kHz (average offset %.1f kHz over %d packets)", this->cal_.corr / 1000,
+           avg / 1000, n);
+  this->retune_(this->base_hz_ + this->cal_.corr);
 }
 
 void ClevertouchHub::recalibrate() {
@@ -1787,12 +1896,13 @@ void ClevertouchHub::recalibrate() {
   this->scan_i_ = 0;
   this->scan_ms_ = millis();
   ESP_LOGI(TAG, "frequency calibration restarted");
-  this->retune_(NOMINAL_HZ);
+  this->retune_(this->base_hz_);
 }
 
 void ClevertouchHub::retune_(float hz) {
   // Once calibrated, the E3's 102 kHz filter (residual offsets are under
-  // 10 kHz); before that 203 kHz, which tolerates about +-50 kHz.
+  // 10 kHz); before that 203 kHz, which heard a radiator 116 kHz off at a
+  // strong signal.
   this->radio_->set_idle();
   this->radio_->set_filter_bandwidth(this->cal_.ready ? 102e3f : 203e3f);
   this->radio_->set_frequency(hz);

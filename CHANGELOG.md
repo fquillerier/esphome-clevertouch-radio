@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.0.1 (2026-11-28)
+
+- Pairing on a fresh install: the controller ID made from the MAC address is
+  now `F14F` + the MAC's last two bytes, in the E3's range. Radiators ignored
+  the beacon from 1.0.0's `F1` + three MAC bytes, so pairing without an E3 to
+  learn from never worked. A 1.0.0 ID stored by a pairing attempt is dropped.
+- Pairing on a fresh install: the frequency is now calibrated from any
+  radiator heard, not only from ones already paired to this ESP, so the
+  pairing beacon goes out on the radiators' frequency instead of at the
+  module's own offset (46 kHz in the test).
+  While pairing, the first calibration needs only one packet: the frame a
+  radiator sends on entering pairing mode, in a house where nothing else
+  transmits.
+- Pairing on a fresh install after 10 quiet minutes: the frequency scan
+  (after 10 min without a valid packet) no longer runs while no radiator has a
+  radio ID, nor while pairing. Without an E3, silence is normal before the
+  first pairing, and the scan had tuned the ESP away from the radiator by the
+  time it was put into pairing mode. Pairing during a scan returns to the
+  stored correction first.
+- The frequency correction is now added to the `frequency:` of the `cc1101:`
+  block instead of a fixed 868.35 MHz, so a module too far off to hear any
+  radiator before its first calibration can be helped by trying other values
+  (README: "If the radiator never shows up"). A calibrated ESP stays on the
+  frequency where it found the radiators when `frequency:` changes later. A
+  value not near 868.35 MHz is ignored, with a warning.
+- A radiator entering pairing mode no longer looks like another controller
+  answering it. A paired radiator then sends one acknowledgement to its
+  controller, and the ESP, which hadn't answered, went to "E3 active
+  (monitoring)" and refused to pair for 5 min. An acknowledgement the ESP didn't
+  cause now counts only shortly after a report, or when the report that
+  confirms an answer follows it, and never while pairing.
+- A radiator not heard since boot or for 20 min (switched off, out of range, or
+  paired to another ID) is no longer polled once a second for 90 s after every
+  boot and change; its next report is answered with the change.
+- Nothing is sent before the stored frequency correction is in (30 s after
+  boot). With `listen_after_boot` below that, the first polls went out at the
+  module's own offset, where the radiators didn't hear them.
+- "Unconfigured devices heard" drops a radiator as soon as it is paired; the
+  frame it sent on entering pairing mode kept it listed for 30 min.
+- "Controller status" says when the CC1101 isn't working (wiring), instead of
+  "controlling", and "starting" in the first 30 s after boot, while nothing is
+  sent yet.
+- The start-up log shows the controller ID in use and where it came from,
+  instead of "00000000 (learned)" before the first pairing.
+
 ## 1.0.0 (2026-11-25)
 
 First public release. Controls CleverTouch (Touch E3) radiators without the E3:

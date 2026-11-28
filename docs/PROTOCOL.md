@@ -191,6 +191,22 @@ Typically confirmed in about a second.
 4. The first reports have **mode 08** (new, no mode set) until the controller
    sends one.
 
+A radiator that is already paired sends one `01 00 0a 47` to its old
+controller when it enters pairing mode.
+
+The radiator doesn't pair with just any controller ID: a beacon from
+`f1686ad8` was ignored (two factory-reset radiators, over a minute each), from
+`f14f6ad8` and `f14f8b6c` they joined within 5 s (the E3 here is `f14f8b6c`,
+the radiators `f11a....`). The ESP was calibrated in all of these: the
+radiators' frames arrived within 5 kHz. Which part of the ID it checks isn't
+known; staying in the E3's `f14f` range works.
+
+How much frequency error the radiator's receiver tolerates isn't known. The
+early fresh-install attempts with an uncalibrated module (46 kHz off) also used
+an ID the radiators ignore (above), so they don't tell. The ESP's own receiver
+before calibration (CC1101, 203 kHz filter) heard a radiator's pairing frame
+116 kHz off at a strong signal (the radiator close by); 316 kHz off it didn't.
+
 No key or secret is exchanged. Wattage, panel type and name, which the E3
 asks for during pairing, are not sent over the radio.
 

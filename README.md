@@ -17,6 +17,8 @@ time, with the Touch E3 unplugged:
 
 - five radiators that were paired to the E3 (they keep working without
   re-pairing), and two paired from the ESP;
+- a fresh install (an ESP with nothing stored, factory-reset radiators, no E3)
+  tested with a second ESP: both radiators paired at the first try;
 - schedule switch points confirmed by the radiator within seconds;
 - tested with Home Assistant stopped, across restarts of the ESP and after a
   short power cut. A Wi-Fi outage on its own has not been tested.
@@ -156,9 +158,11 @@ ESP:
    **Configuration** turn its **Pairing** switch on (see the
    [radiator's configuration](docs/images/device_configuration_ha.jpg)).
 3. Within 2 minutes, put the radiator itself into pairing mode (see its
-   manual). The switch turns off when the radiator joins, after 2 minutes, or
-   at once if pairing can't start; "Controller status" says what happened. The
-   radiator's values show up in Home Assistant within seconds.
+   manual). Switching the radiator off and on first helps: without that it
+   sometimes didn't start pairing at all. The switch turns off when the
+   radiator joins, after 2 minutes, or at once if pairing can't start;
+   "Controller status" says what happened. The radiator's values show up in
+   Home Assistant within seconds.
 4. Copy the radiator's "Radio ID" (under the device's Diagnostic) into the
    YAML as `radio_id`. Until then the pairing exists only in the ESP's flash.
 
@@ -168,9 +172,23 @@ Without an E3 in the house you can also set `listen_after_boot: 0s`, so the
 ESP starts answering right after boot instead of listening for 5 minutes
 first.
 
-Pairing from the ESP has been tested with radiators taking the ID learned from
-an E3. A completely fresh install, where the ESP makes up its own ID, has not
-been verified yet.
+Pairing from the ESP has been tested both with the ID learned from an E3 and
+on a fresh install, where the ESP makes up its own ID from its MAC address.
+
+**If the radiator never shows up.** When a radiator enters pairing mode it
+sends one frame, which normally appears in the log and in "Unconfigured devices
+heard", and the ESP calibrates its frequency from it. Before that first
+calibration the ESP hears a radiator tens of kHz off, more the stronger its
+signal: in a test with the radiator close by, 116 kHz off was still heard.
+CC1101 modules are often tens of kHz off (the two tested here: 46 and 48 kHz),
+so first bring the ESP close to the radiator for pairing. If it still hears
+nothing, change `frequency:` in the `cc1101:` block, install, and try again:
+868.27, 868.42, 868.20, 868.50 MHz in turn. Once the radiator is heard,
+the calibration takes over, and the ESP stays where it found the radiators,
+also if `frequency:` is changed back later; the "Recalibrate frequency" button
+starts over from `frequency:`. With an E3 or radiators already paired this
+isn't needed: when nothing is heard for 10 minutes, the ESP scans up to
+150 kHz either side by itself.
 
 You can also re-pair E3 radiators to the ESP this way, but route A does the
 same without touching the radiators.
@@ -191,8 +209,9 @@ same without touching the radiators.
 radiator as whatever ID it reports to, so radiators paired to an E3, or to an
 earlier ESP, keep working. For new pairings it uses `controller_id:` from the
 YAML if set; else the ID learned from the first radiator report (stored in
-flash); else one made from the ESP's MAC address (`F1` + the MAC's last three
-bytes), stored the first time it is used. The "Controller ID" sensor shows which, e.g.
+flash); else one made from the ESP's MAC address (`F14F` + the MAC's last two
+bytes, in the E3's range: radiators ignore a beacon from just any ID), stored
+the first time it is used. The "Controller ID" sensor shows which, e.g.
 `F1ABCDEF (learned)`. Copying it into the YAML (`controller_id: F1ABCDEF`
 under `clevertouch_radio:`) makes it explicit, for example before moving to a
 new board, although a new board also learns it from the first report.
@@ -288,9 +307,12 @@ an E3 (shadow check, missed reports).
   then keep their last setpoint.
 - **Polls all radiators after boot**, so their values are in Home Assistant
   within about a minute instead of after their next own report (every 2.5-4 min).
-- **Calibrates its frequency** from its radiators' packets and stores the
-  correction (CC1101 modules' crystals are typically tens of kHz off). Only
-  the radiators count, so an E3 or another ESP nearby doesn't pull it off.
+- **Calibrates its frequency** from radiators' packets and stores the
+  correction (CC1101 modules' crystals are typically tens of kHz off), so that
+  its transmissions are on the radiators' frequency. Any radiator it hears
+  counts, also before the first pairing; an E3 or another ESP nearby doesn't.
+  The correction is added to the `frequency:` of the `cc1101:` block (see "If
+  the radiator never shows up" above).
 
 ## Large houses: several ESPs
 
@@ -521,7 +543,7 @@ Tested with ESPHome 2026.8 and 2026.11 (ESP-IDF framework) and Home Assistant
 2026.11. From ESPHome 2026.11 on, the sub-devices under
 `esphome: devices:` need `relation: via`, which older versions don't know (see
 the example). To avoid surprises from later changes, pin a release:
-`source: github://jbacklun/esphome-clevertouch-radio@v1.0.0`.
+`source: github://jbacklun/esphome-clevertouch-radio@v1.0.1`.
 
 ## Licence
 
