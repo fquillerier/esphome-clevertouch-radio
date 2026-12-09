@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Écoute radiateurs</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1c2430;--mute:#6b7685;--line:#e3e6ea;--acc:#c0392b;--acc2:#1f6feb;--ok:#1a7f37;--warn:#b35900;--chip:#eef1f4;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--hl:#ffe08a}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1a1f25;--ink:#e6e9ed;--mute:#8d97a3;--line:#2a313a;--chip:#252c34;--hl:#6b5300}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:76px}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font-size:17px;margin:0;flex:1}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:5px}
+.dot.off{background:#999}.dot.pause{background:var(--warn)}
+.state{font-size:13px;color:var(--mute)}
+select,input[type=text]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+main{padding:10px 12px;max-width:900px;margin:0 auto}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}
+section>h2{font-size:14px;margin:0;padding:10px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+section>h2 small{color:var(--mute);font-weight:400;margin-left:auto}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
+.stats div{padding:5px 4px;border-right:1px solid var(--line)}.stats div:last-child{border:0}
+.stats b{display:block;font-size:16px}.stats span{font-size:11px;color:var(--mute)}
+.dev{display:flex;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.dev:last-child{border:0}.dev.sel{background:var(--chip)}
+.dev .ic{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:17px;background:var(--chip);flex:none}
+.dev .main{flex:1;min-width:0}
+.dev .name{font-weight:600}.dev .name i{font-style:normal;color:var(--mute);font-weight:400;font-family:var(--mono);font-size:12px;margin-left:4px}
+.dev .sub{font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dev .val{text-align:right;font-size:13px}.dev .val b{font-size:15px}
+.ren{border:0;background:none;color:var(--acc2);font-size:12px;padding:0;cursor:pointer}
+.bars{display:inline-flex;gap:1px;align-items:flex-end;height:10px;margin-right:3px}.bars i{width:3px;background:var(--line);display:block}.bars i.on{background:var(--ok)}
+.filters{padding:8px 10px;border-bottom:1px solid var(--line);gap:6px}
+.chipb{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:14px;padding:3px 10px;font-size:13px;cursor:pointer}
+.chipb.on{background:var(--acc2);border-color:var(--acc2);color:#fff}
+label.tg{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:4px;margin-left:auto}
+#win{height:calc(100vh - 330px);min-height:260px;overflow-y:auto;font-family:var(--mono);font-size:12.5px;background:var(--bg)}
+.fr{padding:5px 10px;border-bottom:1px solid var(--line)}
+.fr .h{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.t{color:var(--mute)}.rs{color:var(--mute);font-size:11px}
+.k{font-family:system-ui,sans-serif;font-size:11px;border-radius:5px;padding:0 5px;background:var(--chip)}
+.k.c45{background:#dbeafe;color:#1e40af}.k.cdf{background:#dcfce7;color:#166534}.k.c19{background:#ede9fe;color:#5b21b6}.k.c01{background:#f1f5f9;color:#475569}.k.cx{background:#fee2e2;color:#991b1b}
+@media (prefers-color-scheme:dark){.k.c45{background:#1e3a8a;color:#dbeafe}.k.cdf{background:#14532d;color:#dcfce7}.k.c19{background:#4c1d95;color:#ede9fe}.k.c01{background:#334155;color:#e2e8f0}.k.cx{background:#7f1d1d;color:#fee2e2}}
+.d{font-family:system-ui,sans-serif;font-size:13px}
+.raw{color:var(--mute);word-break:break-all;margin-top:2px}.raw b{background:var(--hl);color:var(--ink);font-weight:400;border-radius:2px}
+.mk{padding:6px 10px;background:#fff4d6;color:#7a5200;font-family:system-ui,sans-serif;font-size:13px;border-bottom:1px solid var(--line)}
+@media (prefers-color-scheme:dark){.mk{background:#3d2f00;color:#ffd977}}
+.empty{padding:30px 16px;text-align:center;color:var(--mute);font-family:system-ui,sans-serif}
+details>summary{list-style:none;cursor:pointer;padding:10px 12px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
+details>summary::-webkit-details-marker{display:none}
+details[open]>summary{border-bottom:1px solid var(--line)}
+.warn{color:var(--warn);font-size:12.5px;padding:8px 12px;background:rgba(179,89,0,.08)}
+.form{padding:10px 12px;display:grid;gap:8px}
+.form .row input{flex:1;min-width:0;font-family:var(--mono);text-transform:uppercase}
+.btn{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:9px;padding:8px 12px;cursor:pointer}
+.btn.p{background:var(--acc2);border-color:var(--acc2);color:#fff}.btn:disabled{opacity:.45}
+.res{font-size:13px;padding:8px 10px;border-radius:8px;background:var(--chip)}
+.sw{position:relative;width:42px;height:24px;flex:none}.sw input{opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;background:#bbb;border-radius:12px;transition:.2s}.sw span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+.sw input:checked+span{background:var(--warn)}.sw input:checked+span:before{transform:translateX(18px)}
+footer{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:6}
+footer button{border:0;background:none;color:var(--ink);font:inherit;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;min-width:52px}
+footer button .s{font-size:19px;line-height:1}
+footer button.on{color:var(--warn)}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#222;color:#fff;padding:8px 14px;border-radius:18px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:9}
+#toast.v{opacity:.95}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);width:min(92vw,420px);padding:14px}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+dialog h3{margin:0 0 8px;font-size:16px}dialog input{width:100%}
+dialog .row{justify-content:flex-end;margin-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>Écoute radiateurs</h1>
+    <span class="state"><span id="dot" class="dot off"></span><span id="st">connexion…</span></span>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <select id="preset" title="Réglage radio"></select>
+    <label class="tg"><input type="checkbox" id="crc" checked> Filtre CRC</label>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="stats">
+      <div><b id="sv">0</b><span>reconnues</span></div>
+      <div><b id="so">0</b><span>autre format</span></div>
+      <div><b id="sw">0</b><span>dans la fenêtre</span></div>
+      <div><b id="sb">0/500</b><span>tampon module</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Fenêtre d'écoute <small id="rate"></small></h2>
+    <div class="row filters">
+      <button class="chipb on" data-f="all">Tout</button>
+      <button class="chipb" data-f="e3">Format E3</button>
+      <button class="chipb" data-f="other">Autre format</button>
+      <button class="chipb" id="fdev" style="display:none"></button>
+      <label class="tg"><input type="checkbox" id="rawt"> Octets</label>
+    </div>
+    <div id="win"><div class="empty">En attente de trames…</div></div>
+  </section>
+
+  <section>
+    <details id="devd">
+      <summary>Appareils entendus <span class="state" id="ndev" style="font-weight:400"></span><span class="state" style="margin-left:auto;font-weight:400">touchez pour filtrer</span></summary>
+      <div id="devs"><div class="empty">Rien entendu pour l'instant.<br>Changez la consigne sur une télécommande.</div></div>
+    </details>
+  </section>
+
+  <section>
+    <details id="tests">
+      <summary>Tests de liaison <span class="state" style="font-weight:400">(émission)</span></summary>
+      <div class="warn">Ces tests émettent au nom d'une télécommande. Ils ne changent pas l'appairage. L'émission se coupe à chaque redémarrage.</div>
+      <div class="form">
+        <div class="row"><span style="flex:1">Autoriser l'émission</span><label class="sw"><input type="checkbox" id="tx"><span></span></label></div>
+        <div class="row"><span style="width:112px">Télécommande</span><input type="text" id="idE" maxlength="8" placeholder="F14F8B6C"></div>
+        <div class="row"><span style="width:112px">Récepteur</span><input type="text" id="idR" maxlength="8" placeholder="F11A6571"></div>
+        <div class="row"><button class="btn" id="take">Reprendre le dernier échange</button></div>
+        <div class="row"><button class="btn p" id="poll" disabled>Interroger le récepteur</button><button class="btn p" id="replay" disabled>Rejouer la dernière trame</button></div>
+        <div class="res" id="res">Aucun test lancé.</div>
+      </div>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <button id="bp"><span class="s">⏸</span>Pause</button>
+  <button id="bm"><span class="s">✎</span>Repère</button>
+  <button id="bc"><span class="s">⧉</span>Copier</button>
+  <button id="be"><span class="s">⤓</span>Exporter</button>
+  <button id="bs"><span class="s">⤴</span>Partager</button>
+  <button id="bx"><span class="s">⌫</span>Effacer</button>
+</footer>
+
+<dialog id="dm"><h3>Ajouter un repère</h3>
+  <p class="state" style="margin:0 0 8px">Notez ce que vous venez de faire, il apparaîtra dans la fenêtre et dans l'export.</p>
+  <input type="text" id="mt" placeholder="ex. salon : consigne 19 → 21 sur la télécommande">
+  <div class="row"><button class="btn" id="mc">Annuler</button><button class="btn p" id="mo">Ajouter</button></div>
+</dialog>
+<dialog id="dn"><h3>Nommer l'appareil</h3>
+  <p class="state" id="dnid" style="margin:0 0 8px"></p>
+  <input type="text" id="nt" placeholder="ex. Télécommande salon">
+  <div class="row"><button class="btn" id="nc">Annuler</button><button class="btn p" id="no">Enregistrer</button></div>
+</dialog>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const DEMO=location.search.indexOf("demo")>=0;
+const API="/ecoute/api/";
+const S={frames:[],marks:[],seq:0,paused:false,filter:"all",dev:null,raw:false,state:null,names:{},prevByLink:{}};
+try{S.names=JSON.parse(localStorage.getItem("ecoute.noms")||"{}")}catch(e){}
+const CMD={"19":"demande de rapport","df":"rapport d'état","45":"consigne envoyée","01":"accusé","00":"appairage"};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pad=(n,w)=>String(n).padStart(w||2,"0");
+function tstr(ms){const d=new Date(ms);return pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds())+"."+pad(d.getMilliseconds(),3)}
+function name(id){return S.names[id]||""}
+const plural=(n,w)=>n+" "+w+(n>1?"s":"");
+function toast(m){const t=$("toast");t.textContent=m;t.classList.add("v");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("v"),1800)}
+
+// A frame from the module: {n:seq, t:epoch ms, r:rssi, f:kHz offset, h:"0d f1 ..", d:"description", e:1 if E3 layout with valid CRC}
+function info(fr){
+  const b=fr.h.split(" ");
+  if(!fr.e)return{from:null,to:null,cmd:null,b};
+  return{from:b.slice(1,5).join("").toUpperCase(),to:b.slice(6,10).join("").toUpperCase(),cmd:b[10],b};
+}
+function bars(r){const n=r>-60?4:r>-70?3:r>-80?2:1;let s='<span class="bars">';for(let i=1;i<=4;i++)s+='<i class="'+(i<=n?"on":"")+'" style="height:'+(i*2+2)+'px"></i>';return s+"</span>"}
+
+function addFrames(list){
+  for(const fr of list){
+    const x=info(fr);fr.x=x;
+    if(x.from){const k=x.from+">"+x.to;const p=S.prevByLink[k];fr.prev=p&&p.length===x.b.length?p:null;S.prevByLink[k]=x.b}
+    S.frames.push(fr);
+  }
+  if(!S.paused)render();
+}
+function visible(fr){
+  if(S.filter==="e3"&&!fr.e)return false;
+  if(S.filter==="other"&&fr.e)return false;
+  if(S.dev&&!(fr.x.from===S.dev||fr.x.to===S.dev))return false;
+  return true;
+}
+function frameHtml(fr){
+  const x=fr.x;
+  let who,kind;
+  if(x.from){
+    const a=name(x.from)||x.from,b=name(x.to)||x.to;
+    who=esc(a)+" → "+esc(b);
+    kind='<span class="k c'+(CMD[x.cmd]?x.cmd:"x")+'">'+esc(CMD[x.cmd]||("cmd "+x.cmd))+"</span>";
+  }else{who="?";kind='<span class="k cx">autre format</span>'}
+  let h='<div class="fr"><div class="h"><span class="t">'+tstr(fr.t)+"</span>"+bars(fr.r)+'<span class="rs">'+fr.r+" dBm</span> "+kind+" <span>"+who+'</span></div><div class="d">'+esc(fr.d.replace(/^[0-9A-F]{8} -> [0-9A-F]{8}( \(diffusion\))? [^:\[]*\[[0-9a-f]{2}\]\s*:?\s*/,""))+"</div>";
+  if(S.raw){
+    h+='<div class="raw">'+x.b.map((v,i)=>fr.prev&&fr.prev[i]!==v?"<b>"+v+"</b>":v).join(" ")+"</div>";
+  }
+  return h+"</div>";
+}
+function render(){
+  const w=$("win"),atBottom=w.scrollHeight-w.scrollTop-w.clientHeight<40;
+  const items=[];
+  for(const fr of S.frames)if(visible(fr))items.push({t:fr.t,h:frameHtml(fr)});
+  for(const m of S.marks)items.push({t:m.t,h:'<div class="mk">✎ '+tstr(m.t)+" — "+esc(m.txt)+"</div>"});
+  items.sort((a,b)=>a.t-b.t);
+  w.innerHTML=items.length?items.map(i=>i.h).join(""):'<div class="empty">En attente de trames…</div>';
+  if(atBottom||!w._init){w.scrollTop=w.scrollHeight;w._init=1}
+  $("sw").textContent=S.frames.length;
+  const recent=S.frames.filter(f=>f.t>Date.now()-600000).length;
+  $("rate").textContent=(recent/10).toFixed(1).replace(".",",")+" trame/min";
+}
+function renderState(st){
+  S.state=st;
+  $("dot").className="dot"+(S.paused?" pause":"");
+  $("st").textContent=S.paused?"en pause":"en écoute";
+  $("sv").textContent=st.valid;$("so").textContent=st.other;$("sb").textContent=st.buffered+"/"+st.capacity;
+  const sel=$("preset");
+  if(!sel.options.length)st.presets.forEach((p,i)=>sel.add(new Option(p,i)));
+  sel.value=st.preset;$("crc").checked=st.crc;$("tx").checked=st.tx;
+  $("poll").disabled=$("replay").disabled=!st.tx;
+  if(document.activeElement!==$("idE")&&st.emitter)$("idE").value=st.emitter;
+  if(document.activeElement!==$("idR")&&st.target)$("idR").value=st.target;
+  if(st.result)$("res").textContent=st.result;
+  const d=$("devs");
+  if(!st.devices.length){d.innerHTML='<div class="empty">Rien entendu pour l\'instant.<br>Changez la consigne sur une télécommande.</div>';return}
+  $("ndev").textContent="("+st.devices.length+")";
+  d.innerHTML=st.devices.map(v=>{
+    const rx=v.cmds.indexOf("df")>=0||v.cmds.indexOf("01")>=0;
+    const role=rx?"récepteur (radiateur)":(v.cmds.indexOf("45")>=0||v.cmds.indexOf("19")>=0)?"télécommande / centrale":"rôle inconnu";
+    const nm=name(v.id);
+    return '<div class="dev'+(S.dev===v.id?" sel":"")+'" data-id="'+v.id+'"><div class="ic">'+(rx?"♨":"⌨")+'</div><div class="main"><div class="name">'+esc(nm||role)+"<i>"+v.id+'</i></div><div class="sub">'+(nm?role+" · ":"")+"vers "+esc(name(v.to)||v.to)+'</div><div class="sub">'+plural(v.count,"trame")+" · "+bars(v.rssi)+v.rssi+' dBm · il y a '+v.ago+' · <button class="ren" data-id="'+v.id+'">'+(nm?"renommer":"nommer")+'</button></div></div><div class="val">'+(v.room!=null?"<b>"+v.room+" °C</b><br>":"")+(v.set!=null?"consigne "+v.set+" °C<br>"+esc(v.mode):"")+"</div></div>";
+  }).join("");
+}
+
+// ---- Export
+function exportText(){
+  const st=S.state||{};
+  const L=["# Écoute radiateurs — export du "+new Date().toLocaleString("fr-FR"),
+    "# Réglage radio : "+((st.presets||[])[st.preset]||"?")+" · filtre CRC "+(st.crc?"activé":"désactivé"),
+    "# "+S.frames.length+" trames, "+S.marks.length+" repères",""];
+  if(st.devices&&st.devices.length){L.push("## Appareils entendus");
+    for(const v of st.devices)L.push("- "+v.id+(name(v.id)?" ("+name(v.id)+")":"")+" -> "+v.to+" : "+plural(v.count,"trame")+", "+v.rssi+" dBm, écart "+v.foff+" kHz, commandes "+v.cmds.join(",")+(v.room!=null?", pièce "+v.room+" °C":"")+(v.set!=null?", consigne "+v.set+" °C ("+v.mode+")":""));
+    L.push("")}
+  L.push("## Trames (heure | signal | écart | octets | lecture)");
+  const items=S.frames.map(f=>({t:f.t,s:tstr(f.t)+" | "+f.r+" dBm | "+f.f+" kHz | "+f.h+" | "+f.d}))
+    .concat(S.marks.map(m=>({t:m.t,s:"### REPÈRE "+tstr(m.t)+" : "+m.txt})));
+  items.sort((a,b)=>a.t-b.t);items.forEach(i=>L.push(i.s));
+  return L.join("\n")+"\n";
+}
+function fileName(){const d=new Date();return "ecoute-radiateurs-"+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"-"+pad(d.getHours())+pad(d.getMinutes())+".txt"}
+async function copyAll(){
+  const t=exportText();
+  try{await navigator.clipboard.writeText(t);toast("Copié : "+S.frames.length+" trames")}
+  catch(e){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();document.execCommand("copy");a.remove();toast("Copié")}
+}
+function download(){
+  const b=new Blob([exportText()],{type:"text/plain;charset=utf-8"}),a=document.createElement("a");
+  a.href=URL.createObjectURL(b);a.download=fileName();a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);toast("Fichier enregistré");
+}
+async function share(){
+  const f=new File([exportText()],fileName(),{type:"text/plain"});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:"Écoute radiateurs"})}catch(e){}}
+  else download();
+}
+
+// ---- Module API (or demo)
+async function call(path,opt){if(DEMO)return demoCall(path);const r=await fetch(API+path,opt);if(!r.ok)throw new Error(r.status);return r.json()}
+async function poll(){
+  try{
+    const st=await call("etat");renderState(st);
+    const fr=await call("trames?depuis="+S.seq);
+    if(fr.lost)toast("Des trames ont été perdues (tampon du module plein)");
+    if(fr.frames.length){S.seq=fr.frames[fr.frames.length-1].n;addFrames(fr.frames)}
+    else if(!S.paused)render();
+  }catch(e){$("dot").className="dot off";$("st").textContent="module injoignable"}
+  setTimeout(poll,DEMO?1500:2000);
+}
+function act(q){return call("action?"+q,{method:"POST"}).then(st=>renderState(st)).catch(()=>toast("Échec de la commande"))}
+
+// ---- Events
+$("preset").onchange=e=>act("preset="+e.target.value);
+$("crc").onchange=e=>act("crc="+(e.target.checked?1:0));
+$("tx").onchange=e=>act("tx="+(e.target.checked?1:0));
+$("idE").onchange=$("idR").onchange=()=>act("emetteur="+encodeURIComponent($("idE").value)+"&recepteur="+encodeURIComponent($("idR").value));
+$("take").onclick=()=>act("reprendre=1");
+$("poll").onclick=()=>act("interroger=1");
+$("replay").onclick=()=>act("rejouer=1");
+document.querySelectorAll(".chipb[data-f]").forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;document.querySelectorAll(".chipb[data-f]").forEach(c=>c.classList.toggle("on",c===b));render()});
+$("rawt").onchange=e=>{S.raw=e.target.checked;render()};
+$("devs").onclick=e=>{
+  const ren=e.target.closest(".ren");
+  if(ren){openName(ren.dataset.id);return}
+  const d=e.target.closest(".dev");if(!d)return;
+  S.dev=S.dev===d.dataset.id?null:d.dataset.id;
+  $("fdev").style.display=S.dev?"":"none";$("fdev").textContent=(name(S.dev)||S.dev)+" ✕";$("fdev").classList.add("on");
+  if(S.state)renderState(S.state);render();
+};
+$("fdev").onclick=()=>{S.dev=null;$("fdev").style.display="none";if(S.state)renderState(S.state);render()};
+$("bp").onclick=()=>{S.paused=!S.paused;$("bp").classList.toggle("on",S.paused);$("bp").innerHTML='<span class="s">'+(S.paused?"▶":"⏸")+"</span>"+(S.paused?"Reprendre":"Pause");if(!S.paused)render();if(S.state)renderState(S.state)};
+$("bm").onclick=()=>{$("mt").value="";$("dm").showModal();$("mt").focus()};
+$("mc").onclick=()=>$("dm").close();
+$("mo").onclick=()=>{const v=$("mt").value.trim();if(v){S.marks.push({t:Date.now(),txt:v});render()}$("dm").close()};
+$("bc").onclick=copyAll;$("be").onclick=download;$("bs").onclick=share;
+$("bx").onclick=()=>{if(confirm("Effacer la fenêtre et les repères ? (pensez à exporter avant)")){S.frames=[];S.marks=[];S.prevByLink={};render()}};
+let nameId=null;
+function openName(id){nameId=id;$("dnid").textContent=id;$("nt").value=name(id);$("dn").showModal();$("nt").focus()}
+$("nc").onclick=()=>$("dn").close();
+$("no").onclick=()=>{const v=$("nt").value.trim();if(v)S.names[nameId]=v;else delete S.names[nameId];localStorage.setItem("ecoute.noms",JSON.stringify(S.names));$("dn").close();if(S.state)renderState(S.state);render()};
+window.addEventListener("beforeunload",e=>{if(S.frames.length){e.preventDefault();e.returnValue=""}});
+
+// ---- Demo data (?demo): what a TempCo remote and its receiver could look like
+const D={t0:Date.now()-14*60000,n:0,list:[],tx:false,preset:0,crc:true,result:"Aucun test lancé.",e:"",r:""};
+function dfr(dt,r,f,h,d,e){D.n++;D.list.push({n:D.n,t:D.t0+dt,r,f,h,d,e:e?1:0})}
+if(DEMO){
+  dfr(5000,-71,12.4,"0f 05 91 a2 7c 00 4e 13 ff 02 88 10 77 3a 9c c1","trame d'un autre format (16 octets)",0);
+  dfr(62000,-58,24.1,"23 f1 1a 65 71 c6 f1 4f 8b 6c df 20 30 00 40 4b 02 b0 8a 02 45 03 e1 00 64 00 00 da 00 00 00 00 0a 47 5d 21","F11A6571 -> F14F8B6C rapport d'état [df] : pièce 20,4 °C, consigne 14,5 °C (réduit), puissance 0 %",1);
+  dfr(301000,-62,12.9,"20 f1 4f 8b 6c c6 f1 1a 65 71 45 00 00 4b 02 b0 94 02 b2 00 e1 00 64 00 00 b2 10 05 0c 8f 3e","F14F8B6C -> F11A6571 consigne envoyée [45] : pièce 20,4 °C, consigne 21,0 °C (confort), puissance 0 %, horloge 16:05:12",1);
+  dfr(301600,-57,24.3,"0f f1 1a 65 71 c6 f1 4f 8b 6c 01 00 0a 47 e2 90","F11A6571 -> F14F8B6C accusé de réception [01]",1);
+  dfr(302100,-57,24.2,"23 f1 1a 65 71 c6 f1 4f 8b 6c df 20 30 01 40 4b 02 b0 8a 02 b2 00 e1 00 64 64 64 da 00 00 00 00 0a 47 77 a4","F11A6571 -> F14F8B6C rapport d'état [df] : pièce 20,4 °C, consigne 21,0 °C (confort), puissance 100 %",1);
+  dfr(512000,-74,-3.1,"20 f1 4f 9c 21 c6 f1 22 07 b4 45 00 00 4b 02 98 94 02 72 03 e1 00 64 00 00 b2 10 08 43 11 c0","F14F9C21 -> F12207B4 consigne envoyée [45] : pièce 19,1 °C, consigne 17,0 °C (réduit), puissance 0 %, horloge 16:08:43",1);
+  dfr(512500,-79,8.8,"0f f1 22 07 b4 c6 f1 4f 9c 21 01 00 0a 47 3c 05","F12207B4 -> F14F9C21 accusé de réception [01]",1);
+  dfr(663000,-56,24.0,"23 f1 1a 65 71 c6 f1 4f 8b 6c df 20 30 01 40 4b 02 b6 8a 02 b2 00 e1 00 64 64 64 da 00 9c 00 9c 0a 47 41 0b","F11A6571 -> F14F8B6C rapport d'état [df] : pièce 20,8 °C, consigne 21,0 °C (confort), puissance 100 %",1);
+  S.marks.push({t:D.t0+299000,txt:"salon : consigne 19 → 21 sur la télécommande"});
+  S.names={"F14F8B6C":"Télécommande salon","F11A6571":"Epok salon"};
+}
+function demoCall(path){
+  if(path.startsWith("action")){
+    const q=new URLSearchParams(path.split("?")[1]);
+    if(q.has("tx"))D.tx=q.get("tx")==="1";if(q.has("preset"))D.preset=+q.get("preset");if(q.has("crc"))D.crc=q.get("crc")==="1";
+    if(q.has("reprendre")){D.e="F14F8B6C";D.r="F11A6571"}
+    if(q.has("interroger"))D.result="Interrogation réussie (412 ms, -57 dBm) : F11A6571 -> F14F8B6C rapport d'état [df] : pièce 20,8 °C, consigne 21,0 °C (confort)";
+  }
+  if(path.startsWith("trames")){const s=+path.split("=")[1];return Promise.resolve({seq:D.n,lost:false,frames:D.list.filter(f=>f.n>s)})}
+  const ago=ms=>{const s=Math.round((Date.now()-ms)/1000);return s<120?s+" s":Math.round(s/60)+" min"};
+  return Promise.resolve({valid:7,other:1,buffered:D.n,capacity:500,preset:D.preset,crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,
+    presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],
+    devices:[
+      {id:"F11A6571",to:"F14F8B6C",count:4,rssi:-56,foff:"24,2",cmds:["df","01"],room:"20,8",set:"21,0",mode:"confort",ago:ago(D.t0+663000)},
+      {id:"F12207B4",to:"F14F9C21",count:1,rssi:-79,foff:"8,8",cmds:["01"],room:null,set:null,mode:"",ago:ago(D.t0+512500)},
+      {id:"F14F9C21",to:"F12207B4",count:1,rssi:-74,foff:"-3,1",cmds:["45"],room:"19,1",set:"17,0",mode:"réduit",ago:ago(D.t0+512000)},
+      {id:"F14F8B6C",to:"F11A6571",count:1,rssi:-62,foff:"12,9",cmds:["45"],room:"20,4",set:"21,0",mode:"confort",ago:ago(D.t0+301000)}]});
+}
+poll();
+</script>
+</body>
+</html>
