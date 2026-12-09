@@ -1,0 +1,60 @@
+name: Écoute radiateurs
+
+# Teste le décodeur, compile le firmware d'écoute (listener/ecoute-radiateurs.yaml)
+# et publie les fichiers à flasher :
+# - à chaque envoi : en « artifact » de l'exécution (onglet Actions) ;
+# - sur la branche main : en version (Releases), étiquette ecoute-<numéro>.
+on:
+  push:
+    paths:
+      - "components/tempco_probe/**"
+      - "listener/**"
+      - "tests/test_probe.cpp"
+      - ".github/workflows/ecoute.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests du décodeur
+        run: |
+          mkdir -p build
+          g++ -std=c++17 -Wall -Wextra -Werror -I components tests/test_probe.cpp \
+            components/tempco_probe/tempco_frames.cpp -o build/test_probe
+          build/test_probe
+      - name: Mise en forme du code C++
+        run: |
+          pip install "clang-format==13.0.1"
+          clang-format --dry-run -Werror components/tempco_probe/*.cpp components/tempco_probe/*.h tests/test_probe.cpp
+      - name: Installation d'ESPHome
+        run: pip install "esphome==2026.11.0"
+      - name: Compilation
+        run: esphome compile listener/ecoute-radiateurs.yaml
+      - name: Fichiers à flasher
+        run: |
+          mkdir -p dist
+          B=listener/.esphome/build/ecoute-radiateurs/.pioenvs/ecoute-radiateurs
+          cp "$B/firmware.factory.bin" dist/ecoute-radiateurs-installation.bin
+          cp "$B/firmware.ota.bin" dist/ecoute-radiateurs-mise-a-jour.bin
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ecoute-radiateurs
+          path: dist/
+      - name: Publication (branche main)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ecoute-${{ github.run_number }}"
+          gh release create "$TAG" dist/*.bin --target "${{ github.sha }}" \
+            --title "Écoute radiateurs ($TAG)" \
+            --notes "Firmware d'écoute. Première installation : ecoute-radiateurs-installation.bin (web.esphome.io). Mise à jour depuis l'interface web : ecoute-radiateurs-mise-a-jour.bin. Mode d'emploi : docs/ECOUTE_FR.md."

@@ -1,0 +1,118 @@
+# Écoute des radiateurs LVI / Purmo (868 MHz) : ESP32 + module CC1101.
+#
+# Outil autonome, sans Home Assistant : après le flash, l'ESP32 crée le
+# point d'accès Wi-Fi « Ecoute-Radiateurs » pour choisir votre réseau, puis
+# tout se passe dans son interface web (http://ecoute-radiateurs.local ou
+# son adresse IP), journal compris. S'il y a un Home Assistant, il le
+# découvre aussi tout seul.
+#
+# Il écoute, décode et liste ce qu'il entend. Il n'émet que pendant les deux
+# tests, et seulement quand « Autoriser l'émission » est activé (toujours
+# désactivé après un redémarrage). Mode d'emploi : docs/ECOUTE_FR.md.
+#
+# Câblage du CC1101 (868 MHz, alimenté en 3,3 V uniquement) :
+#   VCC  -> 3V3 (jamais 5V)   GND -> GND
+#   MOSI -> GPIO23   SCLK -> GPIO18   MISO -> GPIO19
+#   GDO0 -> GPIO4    CSN  -> GPIO5    GDO2 : non branché
+
+esphome:
+  name: ecoute-radiateurs
+  friendly_name: Écoute radiateurs
+  project:
+    name: fquillerier.ecoute-radiateurs
+    version: "0.1.0"
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+logger:
+  # DEBUG : chaque trame avec ses octets bruts et ses champs. INFO : une ligne
+  # lisible par trame.
+  level: DEBUG
+
+# Pas de nom de réseau dans le firmware : il se choisit après le flash, par le
+# point d'accès ci-dessous ou par le câble USB (web.esphome.io).
+wifi:
+  ap:
+    ssid: Ecoute-Radiateurs
+  reboot_timeout: 0s
+
+captive_portal:
+
+improv_serial:
+
+web_server:
+  port: 80
+  version: 3
+  log: true
+
+ota:
+  - platform: esphome
+  # Mise à jour depuis l'interface web : envoyer firmware.ota.bin.
+  - platform: web_server
+
+# Facultatif : seulement utile avec Home Assistant.
+api:
+  reboot_timeout: 0s
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [tempco_probe]
+
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+# Réglages radio de la Touch E3 (docs/PROTOCOL.md), avec le filtre large
+# (203 kHz) pour entendre même un module dont le quartz est décalé. Le choix
+# « Réglage radio » de l'interface en essaie d'autres.
+cc1101:
+  id: radio
+  cs_pin: GPIO5
+  gdo0_pin: GPIO4
+  frequency: 868.35MHz
+  modulation_type: GFSK
+  symbol_rate: 38383
+  fsk_deviation: 19kHz
+  filter_bandwidth: 203kHz
+  channel: 0
+  packet_mode: true
+  packet_length: 0
+  crc_enable: true
+  whitening: false
+  sync_mode: 30/32
+  sync1: 0xD3
+  sync0: 0x91
+  num_preamble: 2
+  magn_target: 33dB
+  max_lna_gain: Default
+  max_dvga_gain: "-1"
+  lna_priority: true
+  carrier_sense_rel_thr: Default
+  carrier_sense_abs_thr: 0
+  hyst_level: Medium
+  wait_time: "16"
+  freeze: Default
+  filter_length_fsk_msk: "16"
+  foc_bs_cs_gate: false
+  foc_pre_k: 3K
+  foc_post_k: K/2
+  foc_limit: BW/4
+  bs_pre_ki: 2KI
+  bs_pre_kp: 3KP
+  bs_post_ki: KI/2
+  bs_post_kp: KP
+  bs_limit: Disabled
+
+tempco_probe:
+
+# Qualité du Wi-Fi, utile pour placer le boîtier.
+sensor:
+  - platform: wifi_signal
+    name: Signal Wi-Fi
+    update_interval: 60s

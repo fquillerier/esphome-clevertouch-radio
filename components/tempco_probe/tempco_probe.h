@@ -1,0 +1,152 @@
+#pragma once
+
+// Listening and link-test tool for Purmo / LVI / Radson / Finimetal 868 MHz
+// devices (Touch E3 family, TempCo RF Control remotes and their receivers).
+//
+// It only listens, decodes and lists what it hears. Two tests transmit, and
+// only while "Autoriser l'émission" is on (always off after a restart):
+// - poll: sends a "report now" (19 00) to a receiver, as the remote it is
+//   paired to, and waits for an answer;
+// - replay: sends again, unchanged, the last frame heard from the remote to the
+//   receiver, and watches for an answer.
+
+#include <string>
+#include <vector>
+
+#include "esphome/core/component.h"
+#include "esphome/components/button/button.h"
+#include "esphome/components/cc1101/cc1101.h"
+#include "esphome/components/select/select.h"
+#include "esphome/components/sensor/sensor.h"
+#include "esphome/components/switch/switch.h"
+#include "esphome/components/text/text.h"
+#include "esphome/components/text_sensor/text_sensor.h"
+
+#include "tempco_frames.h"
+
+namespace esphome {
+namespace tempco_probe {
+
+class TempcoProbe;
+
+// Radio settings to try when nothing is heard with the E3's.
+struct Preset {
+  const char *name;
+  float freq_hz;
+  float symbol_rate;
+  float deviation_hz;
+};
+
+class ProbeSelect : public select::Select {
+ public:
+  void set_probe(TempcoProbe *p) { this->probe_ = p; }
+
+ protected:
+  void control(size_t index) override;
+  TempcoProbe *probe_{nullptr};
+};
+
+class ProbeCrcSwitch : public switch_::Switch {
+ public:
+  void set_probe(TempcoProbe *p) { this->probe_ = p; }
+
+ protected:
+  void write_state(bool state) override;
+  TempcoProbe *probe_{nullptr};
+};
+
+class ProbeTxSwitch : public switch_::Switch {
+ public:
+  void set_probe(TempcoProbe *p) { this->probe_ = p; }
+
+ protected:
+  void write_state(bool state) override;
+  TempcoProbe *probe_{nullptr};
+};
+
+class ProbeIdText : public text::Text {
+ protected:
+  void control(const std::string &value) override;
+};
+
+enum ButtonKind : uint8_t { BUTTON_POLL = 0, BUTTON_REPLAY = 1, BUTTON_TAKE_LINK = 2, BUTTON_SUMMARY = 3 };
+
+class ProbeButton : public button::Button {
+ public:
+  void set_probe(TempcoProbe *p, ButtonKind kind) {
+    this->probe_ = p;
+    this->kind_ = kind;
+  }
+
+ protected:
+  void press_action() override;
+  TempcoProbe *probe_{nullptr};
+  ButtonKind kind_{BUTTON_POLL};
+};
+
+class TempcoProbe : public Component, public cc1101::CC1101Listener {
+ public:
+  void set_radio(cc1101::CC1101Component *r) { this->radio_ = r; }
+  void set_devices_sensor(text_sensor::TextSensor *s) { this->devices_sensor_ = s; }
+  void set_last_frame_sensor(text_sensor::TextSensor *s) { this->last_frame_sensor_ = s; }
+  void set_result_sensor(text_sensor::TextSensor *s) { this->result_sensor_ = s; }
+  void set_valid_sensor(sensor::Sensor *s) { this->valid_sensor_ = s; }
+  void set_other_sensor(sensor::Sensor *s) { this->other_sensor_ = s; }
+  void set_preset_select(ProbeSelect *s) { this->preset_select_ = s; }
+  void set_crc_switch(ProbeCrcSwitch *s) { this->crc_switch_ = s; }
+  void set_tx_switch(ProbeTxSwitch *s) { this->tx_switch_ = s; }
+  void set_emitter_text(ProbeIdText *t) { this->emitter_text_ = t; }
+  void set_target_text(ProbeIdText *t) { this->target_text_ = t; }
+
+  void setup() override;
+  void dump_config() override;
+  float get_setup_priority() const override { return setup_priority::DATA; }
+  void on_packet(const std::vector<uint8_t> &packet, float freq_offset, float rssi, uint8_t lqi) override;
+
+  static const std::vector<Preset> &presets();
+  void apply_preset(size_t index);
+  void set_crc_filter(bool on);
+  void on_tx_switch(bool on);
+  void start_poll();
+  void start_replay();
+  void take_latest_link();
+  void log_summary();
+
+ protected:
+  enum TestKind : uint8_t { TEST_NONE = 0, TEST_POLL = 1, TEST_REPLAY = 2 };
+
+  bool prepare_test_(const char *what, uint32_t &from, uint32_t &to);
+  void send_(const std::vector<uint8_t> &frame);
+  void test_tick_();
+  void finish_test_(const std::string &msg, bool ok);
+  void set_result_(const std::string &msg);
+  void publish_counts_();
+
+  cc1101::CC1101Component *radio_{nullptr};
+  text_sensor::TextSensor *devices_sensor_{nullptr};
+  text_sensor::TextSensor *last_frame_sensor_{nullptr};
+  text_sensor::TextSensor *result_sensor_{nullptr};
+  sensor::Sensor *valid_sensor_{nullptr};
+  sensor::Sensor *other_sensor_{nullptr};
+  ProbeSelect *preset_select_{nullptr};
+  ProbeCrcSwitch *crc_switch_{nullptr};
+  ProbeTxSwitch *tx_switch_{nullptr};
+  ProbeIdText *emitter_text_{nullptr};
+  ProbeIdText *target_text_{nullptr};
+
+  Registry registry_;
+  size_t preset_{0};
+  bool counts_dirty_{false};
+  uint32_t last_publish_ms_{0};
+
+  TestKind test_{TEST_NONE};
+  uint32_t test_from_{0};
+  uint32_t test_to_{0};
+  uint32_t test_start_ms_{0};
+  uint32_t test_last_send_ms_{0};
+  uint8_t test_sends_{0};
+  std::vector<uint8_t> test_frame_;
+};
+
+}  // namespace tempco_probe
+}  // namespace esphome

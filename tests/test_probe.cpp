@@ -1,0 +1,140 @@
+// Tests of the listening tool's pure logic (tempco_probe/tempco_frames.cpp), on
+// a PC, with the frames of docs/PROTOCOL.md:
+//   g++ -std=c++17 -Wall -Wextra -Werror -I components tests/test_probe.cpp
+//       components/tempco_probe/tempco_frames.cpp -o build/test_probe
+//   build/test_probe
+
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "tempco_probe/tempco_frames.h"
+
+using namespace esphome::tempco_probe;
+
+static int g_failed = 0, g_checks = 0;
+
+#define CHECK(cond, ...) \
+  do { \
+    g_checks++; \
+    if (!(cond)) { \
+      g_failed++; \
+      printf("FAIL %s:%d: %s: ", __FILE__, __LINE__, #cond); \
+      printf(__VA_ARGS__); \
+      printf("\n"); \
+    } \
+  } while (0)
+
+static std::vector<uint8_t> hex(const std::string &s) {
+  std::vector<uint8_t> out;
+  std::string t;
+  for (char ch : s)
+    if (ch != ' ' && ch != '|')
+      t += ch;
+  for (size_t i = 0; i + 1 < t.size(); i += 2)
+    out.push_back((uint8_t) std::stoi(t.substr(i, 2), nullptr, 16));
+  return out;
+}
+
+// Length byte + payload + CRC, from a payload written without them.
+static std::vector<uint8_t> frame(const std::string &payload) {
+  std::vector<uint8_t> e = hex(payload);
+  uint16_t c = crc16(e, 0, e.size());
+  e.push_back(c & 0xff);
+  e.push_back(c >> 8);
+  e.insert(e.begin(), (uint8_t) e.size());
+  return e;
+}
+
+static bool contains(const std::string &s, const std::string &part) { return s.find(part) != std::string::npos; }
+
+int main() {
+  // The poll example of PROTOCOL.md, CRC 88 dc.
+  std::vector<uint8_t> poll = hex("0d f14f8b6c c6 f11a6571 19 00 88 dc");
+  CHECK(app_crc_ok(poll), "poll CRC");
+  CHECK(is_e3_layout(poll), "poll layout");
+  std::vector<uint8_t> built = build_poll(0xf14f8b6c, 0xf11a6571);
+  CHECK(std::vector<uint8_t>(poll.begin() + 1, poll.end()) == built, "build_poll: %s", hex_bytes(built).c_str());
+  std::string d = describe(poll);
+  CHECK(contains(d, "F14F8B6C -> F11A6571 demande de rapport [19]"), "%s", d.c_str());
+
+  // A radiator report: room 20.4 C, setpoint 14.5 C reduced.
+  std::vector<uint8_t> df =
+      frame("f11a6571 c6 f14f8b6c df 20 30 00 40 4b 02 b0 8a 02 45 03 e1 00 64 00 00 da 00 00 00 00 0a 47");
+  CHECK(df[0] == 0x23, "df length byte %02x (PROTOCOL.md: 23)", df[0]);
+  Decoded dd = decode(df);
+  CHECK(dd.crc_ok && dd.e3 && dd.cmd == 0xdf, "df decode");
+  CHECK(dd.has_room && c_text(dd.room_c) == "20,4", "room %s", c_text(dd.room_c).c_str());
+  CHECK(dd.has_setpoint && c_text(dd.setpoint_c) == "14,5" && dd.mode == 3, "setpoint %s mode %u",
+        c_text(dd.setpoint_c).c_str(), dd.mode);
+  CHECK(!dd.changed_on_device, "not changed");
+  d = describe(df);
+  CHECK(contains(d, "rapport d'état [df] : pièce 20,4 °C, consigne 14,5 °C (réduit), puissance 0 %"), "%s", d.c_str());
+
+  // Changed on the radiator: timer 17.0 C.
+  std::vector<uint8_t> tm =
+      frame("f11a6571 c6 f14f8b6c df 20 31 00 40 4b 02 93 8a 02 72 04 5b 00 3c e1 00 64 00 00 da 00 00 00 00 0a 47");
+  dd = decode(tm);
+  CHECK(dd.changed_on_device && dd.mode == 4 && c_text(dd.setpoint_c) == "17,0", "timer %s", describe(tm).c_str());
+
+  // Controller answer with its clock.
+  std::vector<uint8_t> ans =
+      frame("f14f8b6c c6 f11a6571 45 00 00 4b 02 b0 3b 00 4c 00 00 8e 00 00 84 cc 00 00 00 00 97 20 30 04 94 02 46 03 "
+            "e1 00 64 00 00 da 00 00 00 00 5b 00 78 b2 0f 2d 13");
+  CHECK(ans[0] == 0x38, "45 length byte %02x (PROTOCOL.md: 38)", ans[0]);
+  d = describe(ans);
+  CHECK(contains(d, "consigne envoyée [45]") && contains(d, "horloge 15:45:19"), "%s", d.c_str());
+
+  // Off: 0.0 C, not "-0,0".
+  dd = decode(frame("f14f8b6c c6 f11a6571 45 00 00 94 01 40 01"));
+  CHECK(c_text(dd.setpoint_c) == "0,0" && dd.mode == 1, "off %s", c_text(dd.setpoint_c).c_str());
+
+  // Bad CRC and foreign frames.
+  std::vector<uint8_t> bad = df;
+  bad[12] ^= 1;
+  CHECK(!app_crc_ok(bad), "bad CRC detected");
+  CHECK(contains(describe(bad), "CRC FAUX"), "%s", describe(bad).c_str());
+  CHECK(!is_e3_layout(hex("05 01 02 03 04")), "short");
+  CHECK(contains(describe(hex("05 01 02 03 04")), "autre format"), "foreign");
+
+  // IDs.
+  uint32_t id = 0;
+  CHECK(parse_id("f14f8b6c", id) && id == 0xf14f8b6c, "parse lower");
+  CHECK(parse_id("F1 4F 8B 6C", id) && id == 0xf14f8b6c, "parse spaced");
+  CHECK(!parse_id("F14F8B6", id) && !parse_id("G14F8B6C", id), "parse invalid");
+  CHECK(is_broadcast(0xf1100007) && is_broadcast(0xd0000008) && is_broadcast(0x00ffffff), "broadcasts");
+  CHECK(!is_broadcast(0xf11a6571), "not broadcast");
+
+  // Registry.
+  Registry r;
+  CHECK(r.summary(0) == "rien entendu pour l'instant", "empty: %s", r.summary(0).c_str());
+  r.add(poll, -60, 12.0f, 1000);
+  r.add(df, -55, 30.0f, 1200);
+  r.add(hex("05 01 02 03 04"), -90, 0, 1300);
+  r.add(frame("f14f8b6c c6 f1100003 00 00 03 04"), -60, 12.0f, 1400);  // beacon, broadcast
+  CHECK(r.valid_frames() == 3 && r.other_frames() == 1, "counts %u %u", r.valid_frames(), r.other_frames());
+  uint32_t from = 0, to = 0;
+  CHECK(r.latest_link(from, to) && from == 0xf11a6571 && to == 0xf14f8b6c, "latest link %08X %08X", (unsigned) from,
+        (unsigned) to);
+  const std::vector<uint8_t> *last = r.last_frame(0xf14f8b6c, 0xf11a6571);
+  CHECK(last != nullptr && *last == poll, "last frame");
+  CHECK(r.last_heard(0xf11a6571) == 1200 && r.last_heard(0x12345678) == 0, "last heard");
+  std::string s = r.summary(5000);
+  CHECK(contains(s, "F11A6571>F14F8B6C x1 -55dBm 20,4°C") && contains(s, "1 autres"), "%s", s.c_str());
+  CHECK(r.summary(5000, 40).size() <= 40, "summary length %u", (unsigned) r.summary(5000, 40).size());
+  auto lines = r.details(5000);
+  CHECK(lines.size() == 2 + 3 + 1, "details %u", (unsigned) lines.size());
+  for (int i = 0; i < 40; i++)
+    r.add(frame("f1" + std::string(i < 16 ? "0" : "") +
+                [&] {
+                  char b[8];
+                  snprintf(b, sizeof(b), "%x", i);
+                  return std::string(b);
+                }() +
+                "0000 c6 f14f8b6c 01 00 0a 47"),
+          -70, 0, 2000 + i);
+  CHECK(r.summary(9000).size() <= 255, "summary capped %u", (unsigned) r.summary(9000).size());
+
+  printf("%d checks, %d failed\n", g_checks, g_failed);
+  return g_failed == 0 ? 0 : 1;
+}

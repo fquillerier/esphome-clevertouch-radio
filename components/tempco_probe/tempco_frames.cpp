@@ -1,0 +1,407 @@
+#include "tempco_frames.h"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace esphome {
+namespace tempco_probe {
+
+uint16_t crc16(const std::vector<uint8_t> &d, size_t from, size_t to) {
+  uint16_t c = 0xFFFF;
+  for (size_t i = from; i < to; i++) {
+    c ^= d[i];
+    for (int b = 0; b < 8; b++)
+      c = (c & 1) ? (c >> 1) ^ 0xA001 : c >> 1;
+  }
+  return c;
+}
+
+uint32_t get_u32(const std::vector<uint8_t> &p, size_t i) {
+  return (uint32_t) p[i] << 24 | (uint32_t) p[i + 1] << 16 | (uint32_t) p[i + 2] << 8 | p[i + 3];
+}
+
+bool is_e3_layout(const std::vector<uint8_t> &p) { return p.size() >= 13 && p[5] == 0xc6; }
+
+bool app_crc_ok(const std::vector<uint8_t> &p) {
+  if (p.size() < 4)
+    return false;
+  uint16_t c = crc16(p, 1, p.size() - 2);
+  return c == (p[p.size() - 2] | p[p.size() - 1] << 8);
+}
+
+bool is_broadcast(uint32_t id) {
+  // f1 10 00 nn and d0 00 00 nn: pairing beacons; 00 ff ff ff: unpaired device.
+  return (id & 0xffffff00) == 0xf1100000 || (id & 0xffffff00) == 0xd0000000 || id == 0x00ffffff;
+}
+
+std::string hex_bytes(const std::vector<uint8_t> &p) {
+  std::string out;
+  char buf[4];
+  for (size_t i = 0; i < p.size(); i++) {
+    snprintf(buf, sizeof(buf), i == 0 ? "%02x" : " %02x", p[i]);
+    out += buf;
+  }
+  return out;
+}
+
+std::string id_text(uint32_t id) {
+  char buf[12];
+  snprintf(buf, sizeof(buf), "%08X", (unsigned) id);
+  return buf;
+}
+
+bool parse_id(const std::string &s, uint32_t &out) {
+  std::string t;
+  for (char ch : s)
+    if (ch != ' ')
+      t += ch;
+  if (t.size() != 8)
+    return false;
+  uint32_t v = 0;
+  for (char ch : t) {
+    int d;
+    if (ch >= '0' && ch <= '9')
+      d = ch - '0';
+    else if (ch >= 'a' && ch <= 'f')
+      d = ch - 'a' + 10;
+    else if (ch >= 'A' && ch <= 'F')
+      d = ch - 'A' + 10;
+    else
+      return false;
+    v = v << 4 | (uint32_t) d;
+  }
+  out = v;
+  return true;
+}
+
+float f10_to_c(int tenths_f) { return ((float) tenths_f / 10.0f - 32.0f) * 5.0f / 9.0f; }
+
+std::string c_text(float c) {
+  char buf[16];
+  snprintf(buf, sizeof(buf), "%.1f", c);
+  std::string s = buf;
+  std::replace(s.begin(), s.end(), '.', ',');
+  if (s == "-0,0")
+    s = "0,0";
+  return s;
+}
+
+const char *mode_name(uint8_t mode) {
+  switch (mode) {
+    case 0x00:
+      return "confort";
+    case 0x01:
+      return "arrêt";
+    case 0x02:
+      return "hors gel";
+    case 0x03:
+      return "réduit";
+    case 0x04:
+      return "minuterie";
+    case 0x08:
+      return "auto, période confort";
+    case 0x0b:
+      return "auto, période réduit";
+    case 0x10:
+      return "manuel";
+    default:
+      return "mode inconnu";
+  }
+}
+
+const char *cmd_name(uint8_t cmd) {
+  switch (cmd) {
+    case 0x19:
+      return "demande de rapport";
+    case 0xdf:
+      return "rapport d'état";
+    case 0x45:
+      return "consigne envoyée";
+    case 0x01:
+      return "accusé de réception";
+    case 0x00:
+      return "demande d'appairage";
+    case 0x8d:
+      return "rapport d'état (thermostat)";
+    default:
+      return "commande inconnue";
+  }
+}
+
+// Walks the tags from the command byte; calls f(tag, value_index, value_len).
+template<typename F> static size_t walk_tags(const std::vector<uint8_t> &p, F f) {
+  if (p.size() < 13)
+    return 0;
+  size_t i = 10, end = p.size() - 2;
+  while (i < end && p[i] != 0x00) {
+    size_t n = (size_t) (p[i] >> 6) + 1;
+    if (i + 1 + n > end)
+      break;
+    f(p[i], i + 1, n);
+    i += 1 + n;
+  }
+  return i;
+}
+
+std::string tags_text(const std::vector<uint8_t> &p) {
+  std::string out;
+  char buf[8];
+  size_t i = walk_tags(p, [&](uint8_t tag, size_t at, size_t n) {
+    snprintf(buf, sizeof(buf), "%s%02x=", out.empty() ? "" : " ", tag);
+    out += buf;
+    for (size_t k = 0; k < n; k++) {
+      snprintf(buf, sizeof(buf), "%02x", p[at + k]);
+      out += buf;
+    }
+  });
+  if (p.size() >= 13 && i < p.size() - 2) {
+    out += out.empty() ? "|" : " |";
+    for (; i < p.size() - 2; i++) {
+      snprintf(buf, sizeof(buf), " %02x", p[i]);
+      out += buf;
+    }
+  }
+  return out;
+}
+
+Decoded decode(const std::vector<uint8_t> &p) {
+  Decoded d;
+  d.e3 = is_e3_layout(p);
+  d.crc_ok = app_crc_ok(p);
+  if (!d.e3)
+    return d;
+  d.from = get_u32(p, 1);
+  d.to = get_u32(p, 6);
+  d.cmd = p[10];
+  bool first = true;
+  walk_tags(p, [&](uint8_t tag, size_t at, size_t n) {
+    bool is_first = first;
+    first = false;
+    if (tag == 0x4b && n == 2) {
+      d.has_room = true;
+      d.room_c = f10_to_c(p[at] << 8 | p[at + 1]);
+    } else if ((tag == 0x8a || tag == 0x94) && n == 3) {
+      d.has_setpoint = true;
+      d.setpoint_c = f10_to_c(p[at] << 8 | p[at + 1]);
+      d.mode = p[at + 2];
+    } else if (tag == 0xe1 && n == 4) {
+      d.has_power = true;
+      d.power_pct = p[at + 2];
+    } else if (tag == 0xdf && is_first && n == 4) {
+      d.changed_on_device = (p[at + 1] & 0x01) != 0;
+    } else if (tag == 0xb2 && n == 3) {
+      d.has_clock = true;
+      d.hh = p[at];
+      d.mm = p[at + 1];
+      d.ss = p[at + 2];
+    }
+  });
+  return d;
+}
+
+std::string describe(const std::vector<uint8_t> &p) {
+  Decoded d = decode(p);
+  if (!d.e3)
+    return "trame d'un autre format (" + std::to_string(p.size()) + " octets) : " + hex_bytes(p);
+  std::string s = id_text(d.from) + " -> " + id_text(d.to);
+  if (is_broadcast(d.to))
+    s += " (diffusion)";
+  s += " ";
+  s += cmd_name(d.cmd);
+  char buf[8];
+  snprintf(buf, sizeof(buf), " [%02x]", d.cmd);
+  s += buf;
+  if (!d.crc_ok)
+    s += " CRC FAUX";
+  std::vector<std::string> parts;
+  if (d.has_room)
+    parts.push_back("pièce " + c_text(d.room_c) + " °C");
+  if (d.has_setpoint)
+    parts.push_back("consigne " + c_text(d.setpoint_c) + " °C (" + mode_name(d.mode) + ")");
+  if (d.has_power)
+    parts.push_back("puissance " + std::to_string(d.power_pct) + " %");
+  if (d.changed_on_device)
+    parts.push_back("modifié sur l'appareil");
+  if (d.has_clock) {
+    char clk[24];
+    snprintf(clk, sizeof(clk), "horloge %02u:%02u:%02u", d.hh, d.mm, d.ss);
+    parts.push_back(clk);
+  }
+  for (size_t i = 0; i < parts.size(); i++)
+    s += (i == 0 ? " : " : ", ") + parts[i];
+  return s;
+}
+
+std::vector<uint8_t> build_poll(uint32_t from, uint32_t to) {
+  std::vector<uint8_t> e;
+  for (int sh = 24; sh >= 0; sh -= 8)
+    e.push_back((uint8_t) (from >> sh));
+  e.push_back(0xc6);
+  for (int sh = 24; sh >= 0; sh -= 8)
+    e.push_back((uint8_t) (to >> sh));
+  e.push_back(0x19);
+  e.push_back(0x00);
+  uint16_t c = crc16(e, 0, e.size());
+  e.push_back(c & 0xff);
+  e.push_back(c >> 8);
+  return e;
+}
+
+// ---------------------------------------------------------------------------
+// Registry
+
+void Registry::add(const std::vector<uint8_t> &p, float rssi, float foff_khz, uint32_t now_ms) {
+  if (!is_e3_layout(p) || !app_crc_ok(p)) {
+    this->other_++;
+    this->last_other_ = hex_bytes(p);
+    return;
+  }
+  this->valid_++;
+  Decoded d = decode(p);
+  if (this->devs_.find(d.from) == this->devs_.end() && this->devs_.size() >= 24) {
+    // Forget the device heard least recently.
+    auto oldest = this->devs_.begin();
+    for (auto it = this->devs_.begin(); it != this->devs_.end(); ++it)
+      if (it->second.last_ms < oldest->second.last_ms)
+        oldest = it;
+    this->devs_.erase(oldest);
+  }
+  Dev &v = this->devs_[d.from];
+  v.count++;
+  v.last_ms = now_ms;
+  v.last_to = d.to;
+  v.rssi = rssi;
+  v.foff_sum += foff_khz;
+  v.foff_n++;
+  bool seen = false;
+  for (uint8_t i = 0; i < v.n_cmds; i++)
+    seen |= v.cmds[i] == d.cmd;
+  if (!seen && v.n_cmds < sizeof(v.cmds))
+    v.cmds[v.n_cmds++] = d.cmd;
+  if (d.has_room) {
+    v.has_room = true;
+    v.room_c = d.room_c;
+  }
+  if (d.has_setpoint) {
+    v.has_setpoint = true;
+    v.setpoint_c = d.setpoint_c;
+    v.mode = d.mode;
+  }
+  uint64_t key = (uint64_t) d.from << 32 | d.to;
+  if (this->links_.find(key) == this->links_.end() && this->links_.size() >= 48) {
+    auto oldest = this->links_.begin();
+    for (auto it = this->links_.begin(); it != this->links_.end(); ++it)
+      if (it->second.last_ms < oldest->second.last_ms)
+        oldest = it;
+    this->links_.erase(oldest);
+  }
+  Link &l = this->links_[key];
+  l.count++;
+  l.last_ms = now_ms;
+  l.last = p;
+}
+
+static std::string ago(uint32_t now_ms, uint32_t ms) {
+  uint32_t s = (now_ms - ms) / 1000;
+  if (s < 120)
+    return std::to_string(s) + " s";
+  if (s < 7200)
+    return std::to_string(s / 60) + " min";
+  return std::to_string(s / 3600) + " h";
+}
+
+std::string Registry::summary(uint32_t now_ms, size_t max_len) const {
+  (void) now_ms;
+  if (this->devs_.empty() && this->other_ == 0)
+    return "rien entendu pour l'instant";
+  std::vector<std::pair<uint32_t, const Dev *>> list;
+  for (auto &kv : this->devs_)
+    list.emplace_back(kv.first, &kv.second);
+  std::sort(list.begin(), list.end(),
+            [](const std::pair<uint32_t, const Dev *> &a, const std::pair<uint32_t, const Dev *> &b) {
+              return a.second->last_ms > b.second->last_ms;
+            });
+  std::string out;
+  char buf[24];
+  for (auto &e : list) {
+    const Dev &v = *e.second;
+    std::string item = id_text(e.first) + ">" + id_text(v.last_to) + " x" + std::to_string(v.count);
+    snprintf(buf, sizeof(buf), " %.0fdBm", v.rssi);
+    item += buf;
+    if (v.has_room)
+      item += " " + c_text(v.room_c) + "°C";
+    std::string sep = out.empty() ? "" : "; ";
+    if (out.size() + sep.size() + item.size() > max_len - 12) {
+      out += "; ...";
+      break;
+    }
+    out += sep + item;
+  }
+  if (this->other_ > 0) {
+    std::string tail = (out.empty() ? "" : "; ") + std::to_string(this->other_) + " autres";
+    if (out.size() + tail.size() <= max_len)
+      out += tail;
+  }
+  return out;
+}
+
+std::vector<std::string> Registry::details(uint32_t now_ms) const {
+  std::vector<std::string> out;
+  char buf[48];
+  for (auto &kv : this->devs_) {
+    const Dev &v = kv.second;
+    std::string s = "appareil " + id_text(kv.first) + " : " + std::to_string(v.count) + " trames, vers " +
+                    id_text(v.last_to) + ", commandes";
+    for (uint8_t i = 0; i < v.n_cmds; i++) {
+      snprintf(buf, sizeof(buf), " %02x", v.cmds[i]);
+      s += buf;
+    }
+    snprintf(buf, sizeof(buf), ", signal %.0f dBm, écart %.1f kHz", v.rssi,
+             v.foff_n > 0 ? v.foff_sum / (float) v.foff_n : 0.0f);
+    s += buf;
+    if (v.has_room)
+      s += ", pièce " + c_text(v.room_c) + " °C";
+    if (v.has_setpoint)
+      s += ", consigne " + c_text(v.setpoint_c) + " °C (" + mode_name(v.mode) + ")";
+    s += ", il y a " + ago(now_ms, v.last_ms);
+    out.push_back(s);
+  }
+  for (auto &kv : this->links_) {
+    uint32_t from = (uint32_t) (kv.first >> 32), to = (uint32_t) kv.first;
+    out.push_back("échange " + id_text(from) + " -> " + id_text(to) + " : " + std::to_string(kv.second.count) +
+                  " trames, dernière il y a " + ago(now_ms, kv.second.last_ms) + " : " + hex_bytes(kv.second.last));
+  }
+  if (this->other_ > 0)
+    out.push_back(std::to_string(this->other_) + " trames d'un autre format, dernière : " + this->last_other_);
+  return out;
+}
+
+const std::vector<uint8_t> *Registry::last_frame(uint32_t from, uint32_t to) const {
+  auto it = this->links_.find((uint64_t) from << 32 | to);
+  return it == this->links_.end() ? nullptr : &it->second.last;
+}
+
+uint32_t Registry::last_heard(uint32_t id) const {
+  auto it = this->devs_.find(id);
+  return it == this->devs_.end() ? 0 : it->second.last_ms;
+}
+
+bool Registry::latest_link(uint32_t &from, uint32_t &to) const {
+  bool found = false;
+  uint32_t best = 0;
+  for (auto &kv : this->links_) {
+    uint32_t t = (uint32_t) kv.first;
+    if (is_broadcast(t))
+      continue;
+    if (!found || kv.second.last_ms >= best) {
+      found = true;
+      best = kv.second.last_ms;
+      from = (uint32_t) (kv.first >> 32);
+      to = t;
+    }
+  }
+  return found;
+}
+
+}  // namespace tempco_probe
+}  // namespace esphome

@@ -1,3 +1,8 @@
+> **Fork `fquillerier` : écoute des télécommandes TempCo RF et radiateurs Epok.**
+> Ce fork ajoute un firmware d'essai autonome qui écoute, décode et teste la
+> liaison avec les récepteurs LVI / Purmo pilotés par télécommande murale.
+> Mode d'emploi en français : [docs/ECOUTE_FR.md](docs/ECOUTE_FR.md).
+
 # CleverTouch (Touch E3) radiators over 868 MHz, without the E3
 
 An [ESPHome](https://esphome.io) external component that controls CleverTouch

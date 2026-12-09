@@ -1,0 +1,115 @@
+#pragma once
+
+// Pure logic of the listening tool (no ESPHome dependency), so that it can be
+// tested on a PC: CRC, decoding of the frames in readable French, and the list
+// of the devices and exchanges heard.
+//
+// A frame "p" is always [len, payload ..., crc lo, crc hi], the length byte
+// first, like in docs/PROTOCOL.md. The E3 layout is
+//   len | sender (4) | c6 | receiver (4) | tags ... | CRC16/MODBUS (LE)
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace esphome {
+namespace tempco_probe {
+
+uint16_t crc16(const std::vector<uint8_t> &d, size_t from, size_t to);
+uint32_t get_u32(const std::vector<uint8_t> &p, size_t i);
+// At least 13 bytes and the constant c6 byte at its place.
+bool is_e3_layout(const std::vector<uint8_t> &p);
+// The CRC at the end of the frame matches (CRC16/MODBUS of everything between
+// the length byte and the CRC).
+bool app_crc_ok(const std::vector<uint8_t> &p);
+// Broadcast addresses of the pairing beacons and of unpaired devices.
+bool is_broadcast(uint32_t id);
+std::string hex_bytes(const std::vector<uint8_t> &p);
+std::string id_text(uint32_t id);
+// "1A2B3C4D" or "1a2b3c4d" -> value. False if not exactly 8 hex digits.
+bool parse_id(const std::string &s, uint32_t &out);
+// 0.1 degree Fahrenheit (the radio's unit) to degrees Celsius.
+float f10_to_c(int tenths_f);
+// "20,4" (French decimal comma, one decimal).
+std::string c_text(float c);
+const char *mode_name(uint8_t mode);
+const char *cmd_name(uint8_t cmd);
+// From the command byte on: "4b=02b0 8a=024503 ..." (tag rules of PROTOCOL.md).
+std::string tags_text(const std::vector<uint8_t> &p);
+
+// What a frame says, as far as it is understood.
+struct Decoded {
+  bool e3{false};
+  bool crc_ok{false};
+  uint32_t from{0}, to{0};
+  uint8_t cmd{0};
+  bool has_room{false};
+  float room_c{0};
+  bool has_setpoint{false};
+  float setpoint_c{0};
+  uint8_t mode{0};
+  bool has_power{false};
+  uint8_t power_pct{0};
+  bool changed_on_device{false};
+  bool has_clock{false};
+  uint8_t hh{0}, mm{0}, ss{0};
+};
+Decoded decode(const std::vector<uint8_t> &p);
+// One line in French, e.g.
+// "F11A6571 -> F14F8B6C rapport d'état : pièce 20,4 °C, consigne 14,5 °C (réduit), puissance 0 %"
+std::string describe(const std::vector<uint8_t> &p);
+
+// Poll ("report now") from `from` to `to`, ready for the radio driver: without
+// the length byte (the driver adds it), with the CRC.
+std::vector<uint8_t> build_poll(uint32_t from, uint32_t to);
+
+// Devices and exchanges heard since boot.
+class Registry {
+ public:
+  void add(const std::vector<uint8_t> &p, float rssi, float foff_khz, uint32_t now_ms);
+  // Short summary for a text sensor (kept under max_len characters).
+  std::string summary(uint32_t now_ms, size_t max_len = 255) const;
+  // Detailed lines for the log, one per device, then one per exchange.
+  std::vector<std::string> details(uint32_t now_ms) const;
+  // Last frame (with its length byte) sent from `from` to `to`, nullptr if none.
+  const std::vector<uint8_t> *last_frame(uint32_t from, uint32_t to) const;
+  // Last ms a valid frame from `id` was heard, 0 if never.
+  uint32_t last_heard(uint32_t id) const;
+  // The most recent exchange between two devices (not a broadcast).
+  bool latest_link(uint32_t &from, uint32_t &to) const;
+  uint32_t valid_frames() const { return this->valid_; }
+  uint32_t other_frames() const { return this->other_; }
+  const std::string &last_other() const { return this->last_other_; }
+
+ protected:
+  struct Dev {
+    uint32_t count{0};
+    uint32_t last_ms{0};
+    uint32_t last_to{0};
+    float rssi{0};
+    float foff_sum{0};
+    uint32_t foff_n{0};
+    uint8_t cmds[6]{};
+    uint8_t n_cmds{0};
+    bool has_room{false};
+    float room_c{0};
+    bool has_setpoint{false};
+    float setpoint_c{0};
+    uint8_t mode{0};
+  };
+  struct Link {
+    uint32_t count{0};
+    uint32_t last_ms{0};
+    std::vector<uint8_t> last;
+  };
+  std::map<uint32_t, Dev> devs_;
+  std::map<uint64_t, Link> links_;
+  uint32_t valid_{0};
+  uint32_t other_{0};
+  std::string last_other_;
+};
+
+}  // namespace tempco_probe
+}  // namespace esphome
