@@ -1,0 +1,53 @@
+#pragma once
+
+// The heating app's web server: the page at "/" and its JSON API under
+// "/api/". Firmware updates go through ESPHome's own "/update" (ota web_server).
+//
+//   GET  /                       the app (gzip)
+//   GET  /api/etat               state: rooms, devices heard, radio, tests, module
+//   GET  /api/trames?depuis=N    frames heard after sequence number N
+//   GET  /api/historique?piece=I&heures=H
+//   POST /api/action?...         changes, carried out in the main loop
+//   POST /api/wifi?ssid=&psk=    joins another Wi-Fi network
+
+#include <string>
+
+#include "esphome/core/component.h"
+#include "esphome/components/web_server_base/web_server_base.h"
+
+#include "tempco_probe.h"
+
+namespace esphome {
+namespace tempco_probe {
+
+class TempcoWeb : public Component, public AsyncWebHandler {
+ public:
+  explicit TempcoWeb(web_server_base::WebServerBase *base) : base_(base) {}
+  void set_probe(TempcoProbe *p) { this->probe_ = p; }
+  void set_app(const uint8_t *gz, size_t len) {
+    this->app_gz_ = gz;
+    this->app_len_ = len;
+  }
+
+  void setup() override;
+  void dump_config() override;
+  // After Wi-Fi is set up, like ESPHome's web_server.
+  float get_setup_priority() const override { return setup_priority::WIFI - 1.0f; }
+
+  bool canHandle(AsyncWebServerRequest *request) const override;
+  void handleRequest(AsyncWebServerRequest *request) override;
+
+ protected:
+  void send_json_(AsyncWebServerRequest *request, const std::string &body);
+  void handle_action_(AsyncWebServerRequest *request);
+  void handle_wifi_(AsyncWebServerRequest *request);
+  std::string module_json_();
+
+  web_server_base::WebServerBase *base_;
+  TempcoProbe *probe_{nullptr};
+  const uint8_t *app_gz_{nullptr};
+  size_t app_len_{0};
+};
+
+}  // namespace tempco_probe
+}  // namespace esphome

@@ -83,7 +83,7 @@ class Registry {
   uint32_t other_frames() const { return this->other_; }
   const std::string &last_other() const { return this->last_other_; }
 
- protected:
+ public:
   struct Dev {
     uint32_t count{0};
     uint32_t last_ms{0};
@@ -98,7 +98,14 @@ class Registry {
     bool has_setpoint{false};
     float setpoint_c{0};
     uint8_t mode{0};
+    bool has_power{false};
+    uint8_t power{0};
+    // Last time the setpoint, mode or power was reported by the device itself.
+    uint32_t state_ms{0};
   };
+  const std::map<uint32_t, Dev> &devices() const { return this->devs_; }
+
+ protected:
   struct Link {
     uint32_t count{0};
     uint32_t last_ms{0};

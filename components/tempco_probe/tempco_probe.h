@@ -10,10 +10,12 @@
 // - replay: sends again, unchanged, the last frame heard from the remote to the
 //   receiver, and watches for an answer.
 
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "esphome/core/component.h"
+#include "esphome/core/preferences.h"
 #include "esphome/components/button/button.h"
 #include "esphome/components/cc1101/cc1101.h"
 #include "esphome/components/select/select.h"
@@ -23,6 +25,7 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 
 #include "tempco_frames.h"
+#include "tempco_home.h"
 
 namespace esphome {
 namespace tempco_probe {
@@ -65,8 +68,12 @@ class ProbeTxSwitch : public switch_::Switch {
 };
 
 class ProbeIdText : public text::Text {
+ public:
+  void set_probe(TempcoProbe *p) { this->probe_ = p; }
+
  protected:
   void control(const std::string &value) override;
+  TempcoProbe *probe_{nullptr};
 };
 
 enum ButtonKind : uint8_t { BUTTON_POLL = 0, BUTTON_REPLAY = 1, BUTTON_TAKE_LINK = 2, BUTTON_SUMMARY = 3 };
@@ -111,6 +118,23 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void start_replay();
   void take_latest_link();
   void log_summary();
+  void on_id_text(ProbeIdText *t, const std::string &value);
+
+  // --- For the web app (web thread: under mutex(); actions: main loop only).
+  std::recursive_mutex &mutex() { return this->mu_; }
+  std::string json_state();
+  std::string json_frames(uint32_t after);
+  std::string json_history(int room, uint32_t hours);
+  void set_ids(const std::string &emitter, const std::string &target);
+  bool set_device_name(uint32_t id, const std::string &name);
+  bool save_room(int index, const std::string &name, uint16_t watts, uint32_t rx, uint32_t tx);
+  bool delete_room(size_t index);
+  void set_title(const std::string &title);
+  void set_sample_interval(uint16_t minutes);
+  void set_crc(bool on);
+  void set_tx(bool on);
+  void select_preset(size_t index);
+  void set_version(const char *v) { this->version_ = v; }
 
  protected:
   enum TestKind : uint8_t { TEST_NONE = 0, TEST_POLL = 1, TEST_REPLAY = 2 };
@@ -121,6 +145,16 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void finish_test_(const std::string &msg, bool ok);
   void set_result_(const std::string &msg);
   void publish_counts_();
+  void sample_tick_();
+  void save_rooms_();
+  void save_names_();
+  void save_settings_();
+  std::string device_name_(uint32_t id) const;
+
+  struct Settings {
+    char title[32]{};
+    uint16_t interval_min{10};
+  };
 
   cc1101::CC1101Component *radio_{nullptr};
   text_sensor::TextSensor *devices_sensor_{nullptr};
@@ -146,6 +180,21 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint32_t test_last_send_ms_{0};
   uint8_t test_sends_{0};
   std::vector<uint8_t> test_frame_;
+
+  std::recursive_mutex mu_;
+  FrameRing ring_{400};
+  History history_{3000};
+  RoomsStore rooms_;
+  NamesStore names_;
+  Settings settings_;
+  ESPPreferenceObject rooms_pref_;
+  ESPPreferenceObject names_pref_;
+  ESPPreferenceObject settings_pref_;
+  uint32_t last_sample_ms_{0};
+  std::string result_;
+  std::string emitter_;
+  std::string target_;
+  const char *version_{""};
 };
 
 }  // namespace tempco_probe

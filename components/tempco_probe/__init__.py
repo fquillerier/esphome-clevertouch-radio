@@ -4,8 +4,11 @@ family, TempCo RF Control remotes and their receivers), with a CC1101.
 Listens, decodes and lists what it hears. Two tests transmit, only while the
 "Autoriser l'émission" switch is on (always off after a restart)."""
 
+import gzip
+from pathlib import Path
+
 import esphome.codegen as cg
-from esphome.components import button, cc1101, select, sensor, switch, text, text_sensor
+from esphome.components import button, cc1101, select, sensor, switch, text, text_sensor, web_server_base
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ID,
@@ -16,13 +19,17 @@ from esphome.const import (
 )
 
 CODEOWNERS = []
-DEPENDENCIES = ["cc1101"]
-AUTO_LOAD = ["button", "select", "sensor", "switch", "text", "text_sensor"]
+DEPENDENCIES = ["cc1101", "network"]
+AUTO_LOAD = ["button", "select", "sensor", "switch", "text", "text_sensor", "web_server_base"]
 
 CONF_CC1101_ID = "cc1101_id"
+CONF_WEB_SERVER_BASE_ID = "web_server_base_id"
+CONF_WEB_ID = "web_id"
+APP_FILE = Path(__file__).parent / "app.html"
 
 ns = cg.esphome_ns.namespace("tempco_probe")
 TempcoProbe = ns.class_("TempcoProbe", cg.Component)
+TempcoWeb = ns.class_("TempcoWeb", cg.Component)
 ProbeSelect = ns.class_("ProbeSelect", select.Select)
 ProbeCrcSwitch = ns.class_("ProbeCrcSwitch", switch.Switch)
 ProbeTxSwitch = ns.class_("ProbeTxSwitch", switch.Switch)
@@ -57,6 +64,8 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(TempcoProbe),
             cv.GenerateID(CONF_CC1101_ID): cv.use_id(cc1101.CC1101Component),
+            cv.GenerateID(CONF_WEB_ID): cv.declare_id(TempcoWeb),
+            cv.GenerateID(CONF_WEB_SERVER_BASE_ID): cv.use_id(web_server_base.WebServerBase),
             cv.Optional("devices", default=_named("Appareils entendus")): text_sensor.text_sensor_schema(
                 icon="mdi:radiator"
             ),
@@ -125,10 +134,22 @@ async def to_code(config):
     cg.add(probe.set_tx_switch(tx))
 
     emitter = await text.new_text(config["emitter_id"], max_length=16)
+    cg.add(emitter.set_probe(probe))
     cg.add(probe.set_emitter_text(emitter))
     target = await text.new_text(config["target_id"], max_length=16)
+    cg.add(target.set_probe(probe))
     cg.add(probe.set_target_text(target))
 
     for key, (_, kind, _) in BUTTONS.items():
         btn = await button.new_button(config[key])
         cg.add(btn.set_probe(probe, getattr(ButtonKind, kind)))
+
+    # The app page, gzipped into the firmware.
+    gz = gzip.compress(APP_FILE.read_bytes(), compresslevel=9, mtime=0)
+    data = ",".join(str(b) for b in gz)
+    cg.add_global(cg.RawStatement(f"static const uint8_t TEMPCO_APP_GZ[{len(gz)}] = {{{data}}};"))
+    base = await cg.get_variable(config[CONF_WEB_SERVER_BASE_ID])
+    web = cg.new_Pvariable(config[CONF_WEB_ID], base)
+    await cg.register_component(web, {})
+    cg.add(web.set_probe(probe))
+    cg.add(web.set_app(cg.RawExpression("TEMPCO_APP_GZ"), len(gz)))

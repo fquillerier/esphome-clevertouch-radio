@@ -286,6 +286,11 @@ void Registry::add(const std::vector<uint8_t> &p, float rssi, float foff_khz, ui
     v.has_setpoint = true;
     v.setpoint_c = d.setpoint_c;
     v.mode = d.mode;
+    v.state_ms = now_ms;
+  }
+  if (d.has_power) {
+    v.has_power = true;
+    v.power = d.power_pct;
   }
   uint64_t key = (uint64_t) d.from << 32 | d.to;
   if (this->links_.find(key) == this->links_.end() && this->links_.size() >= 48) {

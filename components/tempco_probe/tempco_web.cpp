@@ -1,0 +1,220 @@
+#include "tempco_web.h"
+
+#include <cstdlib>
+
+#include "esphome/core/application.h"
+#include "esphome/core/defines.h"
+#include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
+#include "esphome/core/log.h"
+
+#ifdef USE_WIFI
+#include "esphome/components/wifi/wifi_component.h"
+#endif
+#ifdef USE_API
+#include "esphome/components/api/api_server.h"
+#endif
+#ifdef USE_ESP32
+#include <esp_system.h>
+#endif
+
+namespace esphome {
+namespace tempco_probe {
+
+static const char *const TAG = "tempco_web";
+
+void TempcoWeb::setup() {
+#ifdef ESPHOME_PROJECT_VERSION
+  this->probe_->set_version(ESPHOME_PROJECT_VERSION);
+#endif
+  this->base_->init();
+  this->base_->add_handler(this);
+}
+
+void TempcoWeb::dump_config() {
+  ESP_LOGCONFIG(TAG, "Application web du chauffage : page %u octets (gzip)", (unsigned) this->app_len_);
+}
+
+bool TempcoWeb::canHandle(AsyncWebServerRequest *request) const {
+  char buf[AsyncWebServerRequest::URL_BUF_SIZE];
+  StringRef url = request->url_to(buf);
+  if (url == "/" || url == "/index.html")
+    return true;
+  return url.size() > 5 && strncmp(url.c_str(), "/api/", 5) == 0;
+}
+
+void TempcoWeb::send_json_(AsyncWebServerRequest *request, const std::string &body) {
+  auto *res = request->beginResponse(200, "application/json", body);
+  res->addHeader("Cache-Control", "no-store");
+  request->send(res);
+}
+
+std::string TempcoWeb::module_json_() {
+  std::string j =
+      "{\"name\":" + json_str(std::string(App.get_name().c_str())) + ",\"uptime\":" + std::to_string(millis() / 1000);
+#ifdef USE_ESP32
+  j += ",\"heap\":" + std::to_string(esp_get_free_heap_size());
+#endif
+#ifdef USE_WIFI
+  auto *w = wifi::global_wifi_component;
+  if (w != nullptr && w->is_connected()) {
+    char ssid[wifi::SSID_BUFFER_SIZE];
+    w->wifi_ssid_to(ssid);
+    char ip[network::IP_ADDRESS_BUFFER_SIZE] = "";
+    auto ips = w->get_ip_addresses();
+    if (ips[0].is_set())
+      ips[0].str_to(ip);
+    j += ",\"wifi\":{\"ssid\":" + json_str(ssid) + ",\"rssi\":" + std::to_string(w->wifi_rssi()) +
+         ",\"ip\":" + json_str(ip) + "}";
+  } else {
+    j += ",\"wifi\":null";
+  }
+  char mac[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+  j += ",\"mac\":" + json_str(get_mac_address_pretty_into_buffer(mac));
+#endif
+#ifdef USE_API
+  j += std::string(",\"ha\":") +
+       (api::global_api_server != nullptr && api::global_api_server->is_connected() ? "true" : "false");
+#else
+  j += ",\"ha\":null";
+#endif
+  return j + "}";
+}
+
+static uint32_t parse_hex_id(const std::string &s) {
+  uint32_t id = 0;
+  return parse_id(s, id) ? id : 0;
+}
+
+void TempcoWeb::handleRequest(AsyncWebServerRequest *request) {
+  char buf[AsyncWebServerRequest::URL_BUF_SIZE];
+  StringRef url = request->url_to(buf);
+  if (url == "/" || url == "/index.html") {
+    auto *res = request->beginResponse(200, "text/html", this->app_gz_, this->app_len_);
+    res->addHeader("Content-Encoding", "gzip");
+    res->addHeader("Cache-Control", "no-cache");
+    request->send(res);
+    return;
+  }
+  if (url == "/api/etat") {
+    std::string s = this->probe_->json_state();
+    s.pop_back();  // the closing brace
+    this->send_json_(request, s + ",\"module\":" + this->module_json_() + "}");
+    return;
+  }
+  if (url == "/api/trames") {
+    uint32_t after = (uint32_t) strtoul(request->arg("depuis").c_str(), nullptr, 10);
+    this->send_json_(request, this->probe_->json_frames(after));
+    return;
+  }
+  if (url == "/api/historique") {
+    std::string p = request->arg("piece");
+    int room = p.empty() ? -1 : atoi(p.c_str());
+    int hours = atoi(request->arg("heures").c_str());
+    if (hours <= 0 || hours > 24 * 31)
+      hours = 24;
+    this->send_json_(request, this->probe_->json_history(room, (uint32_t) hours));
+    return;
+  }
+  if (url == "/api/action" && request->method() == HTTP_POST) {
+    this->handle_action_(request);
+    return;
+  }
+  if (url == "/api/wifi" && request->method() == HTTP_POST) {
+    this->handle_wifi_(request);
+    return;
+  }
+  request->send(404, "application/json", "{\"ok\":false,\"error\":\"inconnu\"}");
+}
+
+// Everything that changes something runs in the main loop (defer), like the
+// radio and the entities; the answer only says it was accepted.
+void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
+  TempcoProbe *p = this->probe_;
+  std::string err;
+  if (request->hasArg("preset")) {
+    size_t i = (size_t) atoi(request->arg("preset").c_str());
+    this->defer([p, i]() { p->select_preset(i); });
+  }
+  if (request->hasArg("crc")) {
+    bool on = request->arg("crc") == "1";
+    this->defer([p, on]() { p->set_crc(on); });
+  }
+  if (request->hasArg("tx")) {
+    bool on = request->arg("tx") == "1";
+    this->defer([p, on]() { p->set_tx(on); });
+  }
+  if (request->hasArg("emetteur") || request->hasArg("recepteur")) {
+    std::string e = request->arg("emetteur"), r = request->arg("recepteur");
+    this->defer([p, e, r]() { p->set_ids(e, r); });
+  }
+  if (request->hasArg("reprendre"))
+    this->defer([p]() { p->take_latest_link(); });
+  if (request->hasArg("interroger"))
+    this->defer([p]() { p->start_poll(); });
+  if (request->hasArg("rejouer"))
+    this->defer([p]() { p->start_replay(); });
+  if (request->hasArg("recap"))
+    this->defer([p]() { p->log_summary(); });
+  if (request->hasArg("nom_id")) {
+    uint32_t id = parse_hex_id(request->arg("nom_id"));
+    std::string name = request->arg("nom");
+    if (id == 0)
+      err = "identifiant invalide";
+    else
+      this->defer([p, id, name]() { p->set_device_name(id, name); });
+  }
+  if (request->hasArg("piece")) {
+    int index = atoi(request->arg("piece").c_str());
+    std::string name = request->arg("p_nom");
+    int watts = atoi(request->arg("p_w").c_str());
+    std::string rx_s = request->arg("p_rx"), tx_s = request->arg("p_tx");
+    uint32_t rx = parse_hex_id(rx_s), tx = parse_hex_id(tx_s);
+    if (name.empty())
+      err = "nom de pièce vide";
+    else if (watts < 0 || watts > 5000)
+      err = "puissance entre 0 et 5000 W";
+    else if ((!rx_s.empty() && rx == 0) || (!tx_s.empty() && tx == 0))
+      err = "identifiant invalide (8 caractères hexadécimaux)";
+    else
+      this->defer([p, index, name, watts, rx, tx]() { p->save_room(index, name, (uint16_t) watts, rx, tx); });
+  }
+  if (request->hasArg("suppr_piece")) {
+    size_t i = (size_t) atoi(request->arg("suppr_piece").c_str());
+    this->defer([p, i]() { p->delete_room(i); });
+  }
+  if (request->hasArg("titre")) {
+    std::string t = request->arg("titre");
+    this->defer([p, t]() { p->set_title(t); });
+  }
+  if (request->hasArg("releve")) {
+    int m = atoi(request->arg("releve").c_str());
+    this->defer([p, m]() { p->set_sample_interval((uint16_t) m); });
+  }
+  if (request->hasArg("redemarrer")) {
+    ESP_LOGW(TAG, "redémarrage demandé depuis l'application");
+    this->defer([this]() { this->set_timeout(800, []() { App.safe_reboot(); }); });
+  }
+  if (err.empty())
+    this->send_json_(request, "{\"ok\":true}");
+  else
+    this->send_json_(request, "{\"ok\":false,\"error\":" + json_str(err) + "}");
+}
+
+void TempcoWeb::handle_wifi_(AsyncWebServerRequest *request) {
+#ifdef USE_WIFI
+  std::string ssid = request->arg("ssid"), psk = request->arg("psk");
+  if (ssid.empty() || ssid.size() > 32 || psk.size() > 64) {
+    this->send_json_(request, "{\"ok\":false,\"error\":\"nom de réseau ou mot de passe invalide\"}");
+    return;
+  }
+  ESP_LOGI(TAG, "changement de réseau Wi-Fi demandé : %s", ssid.c_str());
+  this->defer([ssid, psk]() { wifi::global_wifi_component->save_wifi_sta(ssid, psk); });
+  this->send_json_(request, "{\"ok\":true}");
+#else
+  this->send_json_(request, "{\"ok\":false,\"error\":\"pas de Wi-Fi\"}");
+#endif
+}
+
+}  // namespace tempco_probe
+}  // namespace esphome

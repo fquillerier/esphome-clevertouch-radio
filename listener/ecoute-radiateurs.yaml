@@ -1,10 +1,10 @@
 # Écoute des radiateurs LVI / Purmo (868 MHz) : ESP32 + module CC1101.
 #
-# Outil autonome, sans Home Assistant : après le flash, l'ESP32 crée le
+# Application autonome, sans Home Assistant : après le flash, l'ESP32 crée le
 # point d'accès Wi-Fi « Ecoute-Radiateurs » pour choisir votre réseau, puis
-# tout se passe dans son interface web (http://ecoute-radiateurs.local ou
-# son adresse IP), journal compris. S'il y a un Home Assistant, il le
-# découvre aussi tout seul.
+# tout se passe dans son application web (http://ecoute-radiateurs.local ou
+# son adresse IP) : Accueil, Historique, Plus et Dépannage (écoute radio).
+# S'il y a un Home Assistant, il le découvre aussi tout seul.
 #
 # Il écoute, décode et liste ce qu'il entend. Il n'émet que pendant les deux
 # tests, et seulement quand « Autoriser l'émission » est activé (toujours
@@ -20,7 +20,7 @@ esphome:
   friendly_name: Écoute radiateurs
   project:
     name: fquillerier.ecoute-radiateurs
-    version: "0.1.0"
+    version: "0.2.0"
 
 esp32:
   variant: esp32
@@ -43,14 +43,10 @@ captive_portal:
 
 improv_serial:
 
-web_server:
-  port: 80
-  version: 3
-  log: true
-
+# Pas de web_server ESPHome : l'application (composant tempco_probe) occupe la
+# page d'accueil. La mise à jour passe par Plus › Mise à jour (adresse /update).
 ota:
   - platform: esphome
-  # Mise à jour depuis l'interface web : envoyer firmware.ota.bin.
   - platform: web_server
 
 # Facultatif : seulement utile avec Home Assistant.

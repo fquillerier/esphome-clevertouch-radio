@@ -1,16 +1,32 @@
-# Écoute des radiateurs LVI / Purmo (868 MHz)
+# Chauffage LVI / Purmo (868 MHz) : application et écoute radio
 
-Firmware d'essai pour ESP32 + CC1101. Il sert à répondre à deux questions
-avant d'écrire le pilotage :
+Firmware pour ESP32 + CC1101, avec sa propre application web :
+
+- **Accueil** : la maison (température moyenne, radiateurs qui chauffent,
+  puissance) et une carte par pièce. Touchez une pièce pour sa fiche.
+- **Historique** : courbes par pièce sur 24 h, 48 h ou 7 jours, temps de
+  chauffe et énergie estimée (d'après la puissance saisie pour chaque pièce).
+- **Plus** : pièces et radiateurs, réseau Wi-Fi, mise à jour, Home Assistant,
+  module, application, et **Dépannage** (écoute radio, appareils entendus,
+  tests de liaison).
+
+Le **pilotage** (modes, consignes, programmes) n'est pas encore actif : il
+viendra une fois la liaison radio validée avec les essais ci-dessous. Les
+températures, consignes et puissances affichées viennent de ce que les
+radiateurs et les télécommandes émettent. **L'historique est en mémoire vive** :
+il repart de zéro à chaque redémarrage du module (les pièces, les noms et les
+réglages, eux, sont gardés).
+
+Le Dépannage sert à répondre à deux questions avant d'écrire le pilotage :
 
 1. **Entend-on les télécommandes TempCo RF Control et les récepteurs des
    radiateurs (Epok, Tamari, Delta…) ?** Si oui, qui parle à qui, et avec
    quel format de trame.
 2. **Peut-on joindre un récepteur depuis l'ESP32 ?** Il répond ou il réagit.
 
-Il fonctionne seul, sans Home Assistant : tout se fait dans son interface web.
-Le code est dans `components/tempco_probe/` et la configuration dans
-`listener/ecoute-radiateurs.yaml`. Le protocole connu de la Touch E3 est
+Il fonctionne seul, sans Home Assistant. Le code est dans
+`components/tempco_probe/` (l'application : `app.html`) et la configuration
+dans `listener/ecoute-radiateurs.yaml`. Le protocole connu de la Touch E3 est
 décrit dans [PROTOCOL.md](PROTOCOL.md).
 
 ## Matériel
@@ -50,25 +66,27 @@ mètres d'un radiateur et de sa télécommande pour les premiers essais.
    réseau. À défaut, l'ESP32 crée le point d'accès **Ecoute-Radiateurs** :
    connectez-vous-y depuis un téléphone et choisissez le réseau.
 4. Ouvrez http://ecoute-radiateurs.local (ou son adresse IP, visible sur votre
-   box). Le journal s'affiche en bas de la page.
+   box). Ajoutez la page à l'écran d'accueil du téléphone pour l'ouvrir comme
+   une application.
 
-Les versions suivantes s'installent depuis cette page, avec
+Les versions suivantes s'installent depuis **Plus › Mise à jour**, avec
 `ecoute-radiateurs-mise-a-jour.bin`, sans câble.
 
-## Les essais
+## Les essais (Plus › Dépannage)
 
 ### Essai 1 : écouter (n'émet rien)
 
 1. Notez l'heure, puis sur **une** télécommande : changez la consigne, puis le
    mode (confort, réduit, hors gel). Attendez 10 s entre chaque action.
-2. Regardez **Appareils entendus** et **Dernière trame**, et le journal.
+2. Regardez la **fenêtre d'écoute**. Ajoutez un **repère** (✎) à chaque action :
+   il apparaît à sa place dans la fenêtre et dans l'export.
 
 Ce que vous pouvez voir :
 
 - `F1xxxxxx -> F1yyyyyy consigne envoyée [45] : consigne 19,0 °C (confort)` :
   même format que la Touch E3. Le reste du projet sera largement réutilisable.
 - `trame d'un autre format` : quelque chose émet, mais pas au format E3.
-  Copiez le journal.
+  Exportez la fenêtre d'écoute.
 - Rien du tout : passez à l'essai 2.
 
 Laissez ensuite tourner 15 minutes sans toucher à rien. Des trames
@@ -83,9 +101,11 @@ apparaissent alors, preuve qu'il y a au moins quelque chose sur la fréquence.
 
 ### Essai 3 : identifier chaque radiateur (n'émet rien)
 
-Une télécommande après l'autre, changez la consigne et notez l'heure. Chaque
-paire « émetteur -> récepteur » qui apparaît correspond à une pièce. Le bouton
-**Écrire le récapitulatif dans le journal** liste tout ce qui a été entendu.
+Une télécommande après l'autre, changez la consigne et ajoutez un repère.
+Chaque paire « télécommande -> récepteur » correspond à une pièce. Dans
+l'onglet **Appareils**, **Nommer** donne un nom à un appareil, et **Créer une
+pièce** crée la pièce avec ce radiateur et sa télécommande : il reste à saisir
+la puissance du radiateur.
 
 ### Essai 4 : joindre un récepteur (émet)
 
@@ -112,5 +132,7 @@ Ces essais ne modifient ni l'appairage ni les télécommandes.
 
 ## Envoyer les résultats
 
-Copiez le journal de la page web (ou faites des captures), avec les heures et
-les actions notées. Retirez le nom de votre réseau Wi-Fi s'il apparaît.
+Dans la fenêtre d'écoute : **Copier**, **Exporter** (fichier texte) ou
+**Partager** (menu de partage du téléphone). Le fichier contient les appareils,
+les pièces, chaque trame et vos repères. Le module garde les 400 dernières
+trames depuis son démarrage : en ouvrant la page, on les récupère toutes.

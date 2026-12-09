@@ -1,8 +1,11 @@
 #include "tempco_probe.h"
 
 #include <cctype>
+#include <cmath>
+#include <cstring>
 
 #include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
 namespace esphome {
@@ -36,12 +39,14 @@ void ProbeTxSwitch::write_state(bool state) {
   this->probe_->on_tx_switch(state);
 }
 
-void ProbeIdText::control(const std::string &value) {
+void ProbeIdText::control(const std::string &value) { this->probe_->on_id_text(this, value); }
+
+static std::string clean_id(const std::string &value) {
   std::string v;
   for (char ch : value)
     if (ch != ' ')
       v += (char) toupper((unsigned char) ch);
-  this->publish_state(v);
+  return v;
 }
 
 void ProbeButton::press_action() {
@@ -101,6 +106,18 @@ void TempcoProbe::set_crc_filter(bool on) {
 // ---------------------------------------------------------------------------
 
 void TempcoProbe::setup() {
+  this->rooms_pref_ = global_preferences->make_preference<RoomsStore>(fnv1_hash("tempco_rooms"), true);
+  this->names_pref_ = global_preferences->make_preference<NamesStore>(fnv1_hash("tempco_names"), true);
+  this->settings_pref_ = global_preferences->make_preference<Settings>(fnv1_hash("tempco_settings"), true);
+  if (!this->rooms_pref_.load(&this->rooms_) || this->rooms_.n > MAX_ROOMS)
+    this->rooms_ = RoomsStore{};
+  if (!this->names_pref_.load(&this->names_) || this->names_.n > MAX_NAMES)
+    this->names_ = NamesStore{};
+  if (!this->settings_pref_.load(&this->settings_) || this->settings_.interval_min < 1 ||
+      this->settings_.interval_min > 30) {
+    this->settings_ = Settings{};
+    copy_name(this->settings_.title, "Chauffage maison");
+  }
   this->radio_->register_listener(this);
   if (this->preset_select_ != nullptr)
     this->preset_select_->publish_state((size_t) 0);
@@ -109,16 +126,14 @@ void TempcoProbe::setup() {
   // Never transmits after a restart until switched on again.
   if (this->tx_switch_ != nullptr)
     this->tx_switch_->publish_state(false);
-  if (this->emitter_text_ != nullptr)
-    this->emitter_text_->publish_state("");
-  if (this->target_text_ != nullptr)
-    this->target_text_->publish_state("");
+  this->set_ids("", "");
   if (this->devices_sensor_ != nullptr)
     this->devices_sensor_->publish_state(this->registry_.summary(millis()));
   this->set_result_("en écoute, aucun test lancé");
   this->publish_counts_();
   this->set_interval("tick", 250, [this]() {
     this->test_tick_();
+    this->sample_tick_();
     uint32_t now = millis();
     if (this->counts_dirty_ && now - this->last_publish_ms_ >= PUBLISH_MS) {
       this->last_publish_ms_ = now;
@@ -143,7 +158,9 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
   p.push_back((uint8_t) packet.size());
   p.insert(p.end(), packet.begin(), packet.end());
   uint32_t now = millis();
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
   this->registry_.add(p, rssi, freq_offset / 1000.0f, now);
+  this->ring_.push(p, now, rssi, freq_offset / 1000.0f);
   this->counts_dirty_ = true;
 
   std::string text = describe(p);
@@ -158,10 +175,8 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
     return;
   uint32_t from = get_u32(p, 1), to = get_u32(p, 6);
   // First exchange between two devices: offer it for the tests.
-  if (!is_broadcast(to) && this->emitter_text_ != nullptr && this->target_text_ != nullptr &&
-      this->emitter_text_->state.empty() && this->target_text_->state.empty()) {
-    this->emitter_text_->publish_state(id_text(from));
-    this->target_text_->publish_state(id_text(to));
+  if (!is_broadcast(to) && this->emitter_.empty() && this->target_.empty()) {
+    this->set_ids(id_text(from), id_text(to));
     ESP_LOGI(TAG, "IDs proposés pour les tests : émetteur %s, récepteur %s", id_text(from).c_str(),
              id_text(to).c_str());
   }
@@ -192,9 +207,9 @@ bool TempcoProbe::prepare_test_(const char *what, uint32_t &from, uint32_t &to) 
     err = "activez d'abord « Autoriser l'émission »";
   else if (this->test_ != TEST_NONE)
     err = "un test est déjà en cours";
-  else if (this->emitter_text_ == nullptr || !parse_id(this->emitter_text_->state, from))
+  else if (!parse_id(this->emitter_, from))
     err = "ID émetteur invalide (8 caractères hexadécimaux, ex. F14F8B6C)";
-  else if (this->target_text_ == nullptr || !parse_id(this->target_text_->state, to))
+  else if (!parse_id(this->target_, to))
     err = "ID récepteur invalide (8 caractères hexadécimaux)";
   if (!err.empty()) {
     ESP_LOGW(TAG, "%s non lancé : %s", what, err.c_str());
@@ -287,6 +302,10 @@ void TempcoProbe::finish_test_(const std::string &msg, bool ok) {
 }
 
 void TempcoProbe::set_result_(const std::string &msg) {
+  {
+    std::lock_guard<std::recursive_mutex> lock(this->mu_);
+    this->result_ = msg;
+  }
   if (this->result_sensor_ != nullptr)
     this->result_sensor_->publish_state(msg.size() > 250 ? msg.substr(0, 247) + "..." : msg);
 }
@@ -297,10 +316,7 @@ void TempcoProbe::take_latest_link() {
     this->set_result_("aucun échange entre deux appareils entendu pour l'instant");
     return;
   }
-  if (this->emitter_text_ != nullptr)
-    this->emitter_text_->publish_state(id_text(from));
-  if (this->target_text_ != nullptr)
-    this->target_text_->publish_state(id_text(to));
+  this->set_ids(id_text(from), id_text(to));
   this->set_result_("IDs repris du dernier échange : " + id_text(from) + " -> " + id_text(to));
 }
 
@@ -321,6 +337,281 @@ void TempcoProbe::publish_counts_() {
     this->valid_sensor_->publish_state(this->registry_.valid_frames());
   if (this->other_sensor_ != nullptr)
     this->other_sensor_->publish_state(this->registry_.other_frames());
+}
+
+// ---------------------------------------------------------------------------
+// Web app: settings saved on the module
+
+void TempcoProbe::on_id_text(ProbeIdText *t, const std::string &value) {
+  if (t == this->emitter_text_)
+    this->set_ids(value, this->target_);
+  else
+    this->set_ids(this->emitter_, value);
+}
+
+void TempcoProbe::set_ids(const std::string &emitter, const std::string &target) {
+  std::string e = clean_id(emitter), r = clean_id(target);
+  {
+    std::lock_guard<std::recursive_mutex> lock(this->mu_);
+    this->emitter_ = e;
+    this->target_ = r;
+  }
+  if (this->emitter_text_ != nullptr)
+    this->emitter_text_->publish_state(e);
+  if (this->target_text_ != nullptr)
+    this->target_text_->publish_state(r);
+}
+
+void TempcoProbe::select_preset(size_t index) {
+  if (index >= presets().size())
+    return;
+  this->apply_preset(index);
+  if (this->preset_select_ != nullptr)
+    this->preset_select_->publish_state(index);
+}
+
+void TempcoProbe::set_crc(bool on) {
+  if (this->crc_switch_ != nullptr)
+    this->crc_switch_->publish_state(on);
+  this->set_crc_filter(on);
+}
+
+void TempcoProbe::set_tx(bool on) {
+  if (this->tx_switch_ != nullptr)
+    this->tx_switch_->publish_state(on);
+  this->on_tx_switch(on);
+}
+
+std::string TempcoProbe::device_name_(uint32_t id) const {
+  std::string n = get_name(this->names_, id);
+  if (!n.empty())
+    return n;
+  for (size_t i = 0; i < this->rooms_.n; i++) {
+    const RoomCfg &r = this->rooms_.rooms[i];
+    std::string rn(r.name, strnlen(r.name, NAME_LEN));
+    if (r.rx_id == id)
+      return "Radiateur " + rn;
+    if (r.tx_id == id)
+      return "Télécommande " + rn;
+  }
+  return "";
+}
+
+bool TempcoProbe::set_device_name(uint32_t id, const std::string &name) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  if (!set_name(this->names_, id, name))
+    return false;
+  this->save_names_();
+  return true;
+}
+
+bool TempcoProbe::save_room(int index, const std::string &name, uint16_t watts, uint32_t rx, uint32_t tx) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  if (!set_room(this->rooms_, index, name, watts, rx, tx))
+    return false;
+  this->save_rooms_();
+  return true;
+}
+
+bool TempcoProbe::delete_room(size_t index) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  if (!remove_room(this->rooms_, index))
+    return false;
+  this->history_.drop_room((uint8_t) index);
+  this->save_rooms_();
+  return true;
+}
+
+void TempcoProbe::set_title(const std::string &title) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  copy_name(this->settings_.title, title.empty() ? std::string("Chauffage maison") : title);
+  this->save_settings_();
+}
+
+void TempcoProbe::set_sample_interval(uint16_t minutes) {
+  if (minutes < 1 || minutes > 30)
+    return;
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  this->settings_.interval_min = minutes;
+  this->save_settings_();
+}
+
+void TempcoProbe::save_rooms_() { this->rooms_pref_.save(&this->rooms_); }
+void TempcoProbe::save_names_() { this->names_pref_.save(&this->names_); }
+void TempcoProbe::save_settings_() { this->settings_pref_.save(&this->settings_); }
+
+// One sample per room every interval: what its radiator (or its remote) said last.
+void TempcoProbe::sample_tick_() {
+  uint32_t now = millis();
+  uint32_t every = (uint32_t) this->settings_.interval_min * 60000;
+  if (this->last_sample_ms_ != 0 && now - this->last_sample_ms_ < every)
+    return;
+  if (this->last_sample_ms_ == 0 && now < 60000)
+    return;  // the first one a minute after boot
+  this->last_sample_ms_ = now;
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  const auto &devs = this->registry_.devices();
+  // Older than this, a value is not "now" any more.
+  uint32_t fresh = every * 2 + 300000;
+  for (size_t i = 0; i < this->rooms_.n; i++) {
+    const RoomCfg &r = this->rooms_.rooms[i];
+    Sample s;
+    s.minute = now / 60000;
+    s.room = (uint8_t) i;
+    auto rx = devs.find(r.rx_id);
+    if (rx != devs.end() && now - rx->second.last_ms < fresh) {
+      const Registry::Dev &d = rx->second;
+      if (d.has_room)
+        s.temp = (int16_t) lroundf(d.room_c * 10);
+      if (d.has_setpoint) {
+        s.set = (int16_t) lroundf(d.setpoint_c * 10);
+        s.mode = d.mode;
+      }
+      if (d.has_power)
+        s.power = d.power;
+    }
+    auto tx = devs.find(r.tx_id);
+    if (s.set == NO_TEMP && tx != devs.end() && tx->second.has_setpoint && now - tx->second.state_ms < fresh * 6) {
+      s.set = (int16_t) lroundf(tx->second.setpoint_c * 10);
+      s.mode = tx->second.mode;
+    }
+    if (s.temp != NO_TEMP || s.set != NO_TEMP || s.power != 0xff)
+      this->history_.add(s);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Web app: JSON (called from the web server's task, under the mutex)
+
+static std::string num_or_null(bool has, float v) { return has ? json_num1(v) : std::string("null"); }
+
+std::string TempcoProbe::json_state() {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  uint32_t now = millis();
+  std::string j = "{\"now\":" + std::to_string(now);
+  j += ",\"version\":" + json_str(this->version_);
+  j += ",\"title\":" + json_str(std::string(this->settings_.title, strnlen(this->settings_.title, 32)));
+  j += ",\"interval\":" + std::to_string(this->settings_.interval_min);
+  j += ",\"preset\":" + std::to_string(this->preset_) + ",\"presets\":[";
+  for (size_t i = 0; i < presets().size(); i++)
+    j += (i ? "," : "") + json_str(presets()[i].name);
+  j += "],\"crc\":" + std::string(this->crc_switch_ == nullptr || this->crc_switch_->state ? "true" : "false");
+  j += ",\"tx\":" + std::string(this->tx_switch_ != nullptr && this->tx_switch_->state ? "true" : "false");
+  j += ",\"emitter\":" + json_str(this->emitter_) + ",\"target\":" + json_str(this->target_);
+  j += ",\"result\":" + json_str(this->result_);
+  j += ",\"testing\":" + std::string(this->test_ != TEST_NONE ? "true" : "false");
+  j += ",\"valid\":" + std::to_string(this->registry_.valid_frames());
+  j += ",\"other\":" + std::to_string(this->registry_.other_frames());
+  j +=
+      ",\"buffered\":" + std::to_string(this->ring_.size()) + ",\"capacity\":" + std::to_string(this->ring_.capacity());
+  j += ",\"last\":" + std::to_string(this->ring_.last_seq());
+  j += ",\"hist_used\":" + std::to_string(this->history_.size()) +
+       ",\"hist_capacity\":" + std::to_string(this->history_.capacity());
+
+  const auto &devs = this->registry_.devices();
+  j += ",\"devices\":[";
+  bool first = true;
+  for (const auto &kv : devs) {
+    const Registry::Dev &d = kv.second;
+    j += first ? "{" : ",{";
+    first = false;
+    j += "\"id\":" + json_str(id_text(kv.first)) + ",\"to\":" + json_str(id_text(d.last_to));
+    j += ",\"name\":" + json_str(this->device_name_(kv.first));
+    j += ",\"count\":" + std::to_string(d.count) + ",\"rssi\":" + json_num1(d.rssi);
+    j += ",\"foff\":" + json_num1(d.foff_n > 0 ? d.foff_sum / (float) d.foff_n : 0.0f);
+    j += ",\"cmds\":[";
+    for (uint8_t i = 0; i < d.n_cmds; i++) {
+      char b[4];
+      snprintf(b, sizeof(b), "%02x", d.cmds[i]);
+      j += (i ? ",\"" : "\"") + std::string(b) + "\"";
+    }
+    j += "],\"room\":" + num_or_null(d.has_room, d.room_c);
+    j += ",\"set\":" + num_or_null(d.has_setpoint, d.setpoint_c);
+    j += ",\"mode\":" + (d.has_setpoint ? std::to_string(d.mode) : std::string("null"));
+    j += ",\"power\":" + (d.has_power ? std::to_string(d.power) : std::string("null"));
+    j += ",\"ms\":" + std::to_string(d.last_ms) + "}";
+  }
+  j += "],\"rooms\":[";
+  for (size_t i = 0; i < this->rooms_.n; i++) {
+    const RoomCfg &r = this->rooms_.rooms[i];
+    j += i ? ",{" : "{";
+    j += "\"name\":" + json_str(std::string(r.name, strnlen(r.name, NAME_LEN)));
+    j += ",\"watts\":" + std::to_string(r.watts);
+    j += ",\"rx\":" + json_str(r.rx_id ? id_text(r.rx_id) : std::string(""));
+    j += ",\"tx\":" + json_str(r.tx_id ? id_text(r.tx_id) : std::string(""));
+    auto rx = devs.find(r.rx_id);
+    auto tx = devs.find(r.tx_id);
+    bool has_rx = rx != devs.end();
+    const Registry::Dev *set_src = nullptr;
+    if (has_rx && rx->second.has_setpoint)
+      set_src = &rx->second;
+    else if (tx != devs.end() && tx->second.has_setpoint)
+      set_src = &tx->second;
+    j += ",\"temp\":" + num_or_null(has_rx && rx->second.has_room, has_rx ? rx->second.room_c : 0);
+    j += ",\"set\":" + num_or_null(set_src != nullptr, set_src ? set_src->setpoint_c : 0);
+    j += ",\"mode\":" + (set_src ? std::to_string(set_src->mode) : std::string("null"));
+    j += ",\"power\":" + (has_rx && rx->second.has_power ? std::to_string(rx->second.power) : std::string("null"));
+    j += ",\"ms\":" + (has_rx ? std::to_string(rx->second.last_ms) : std::string("null"));
+    j += ",\"rssi\":" + (has_rx ? json_num1(rx->second.rssi) : std::string("null")) + "}";
+  }
+  j += "],\"names\":{";
+  for (size_t i = 0; i < this->names_.n; i++)
+    j += (i ? "," : "") + json_str(id_text(this->names_.e[i].id)) + ":" +
+         json_str(std::string(this->names_.e[i].name, strnlen(this->names_.e[i].name, NAME_LEN)));
+  j += "}}";
+  return j;
+}
+
+std::string TempcoProbe::json_frames(uint32_t after) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  bool lost = false;
+  // At most 60 frames per answer: the page asks again at once while there are more.
+  auto list = this->ring_.since(after, 60, lost);
+  std::string j = "{\"now\":" + std::to_string(millis()) + ",\"last\":" + std::to_string(this->ring_.last_seq()) +
+                  ",\"lost\":" + (lost ? "true" : "false") + ",\"frames\":[";
+  bool first = true;
+  for (const StoredFrame *f : list) {
+    std::vector<uint8_t> p(f->data, f->data + f->len);
+    j += first ? "{" : ",{";
+    first = false;
+    j += "\"n\":" + std::to_string(f->seq) + ",\"ms\":" + std::to_string(f->ms) + ",\"r\":" + std::to_string(f->rssi);
+    j += ",\"f\":" + json_num1(f->foff_10hz / 100.0f) + ",\"h\":" + json_str(hex_bytes(p));
+    j += ",\"d\":" + json_str(describe(p)) + ",\"e\":" + ((is_e3_layout(p) && app_crc_ok(p)) ? "1" : "0") + "}";
+  }
+  return j + "]}";
+}
+
+std::string TempcoProbe::json_history(int room, uint32_t hours) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  uint32_t now_min = millis() / 60000;
+  uint32_t from = now_min > hours * 60 ? now_min - hours * 60 : 0;
+  std::string j = "{\"now_min\":" + std::to_string(now_min) +
+                  ",\"interval\":" + std::to_string(this->settings_.interval_min) + ",\"rooms\":[";
+  bool first = true;
+  for (size_t i = 0; i < this->rooms_.n; i++) {
+    if (room >= 0 && (size_t) room != i)
+      continue;
+    auto samples = this->history_.query((int) i, from);
+    Stats st = room_stats(samples, this->settings_.interval_min, this->rooms_.rooms[i].watts);
+    j += first ? "{" : ",{";
+    first = false;
+    j += "\"i\":" + std::to_string(i) + ",\"stats\":{\"min\":" + num_or_null(st.has_temp, st.min_c) +
+         ",\"max\":" + num_or_null(st.has_temp, st.max_c) + ",\"hours\":" + json_num1(st.heat_hours) +
+         ",\"share\":" + std::to_string((int) lroundf(st.heat_share * 100)) + ",\"kwh\":" + json_num1(st.kwh) + "}";
+    // At most ~300 points per room: one sample in `stride`.
+    size_t stride = samples.size() / 300 + 1;
+    j += ",\"s\":[";
+    for (size_t k = 0; k < samples.size(); k += stride) {
+      const Sample &s = samples[k];
+      j += k ? ",[" : "[";
+      j += std::to_string(s.minute) + "," + (s.temp == NO_TEMP ? "null" : json_num1(s.temp / 10.0f)) + "," +
+           (s.set == NO_TEMP ? "null" : json_num1(s.set / 10.0f)) + "," +
+           (s.power == 0xff ? "null" : std::to_string(s.power)) + "," +
+           (s.mode == 0xff ? "null" : std::to_string(s.mode)) + "]";
+    }
+    j += "]}";
+  }
+  return j + "]}";
 }
 
 }  // namespace tempco_probe

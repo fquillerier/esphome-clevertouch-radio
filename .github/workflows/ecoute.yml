@@ -10,6 +10,7 @@ on:
       - "components/tempco_probe/**"
       - "listener/**"
       - "tests/test_probe.cpp"
+      - "tests/test_home.cpp"
       - ".github/workflows/ecoute.yml"
   workflow_dispatch:
 
@@ -30,10 +31,13 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -I components tests/test_probe.cpp \
             components/tempco_probe/tempco_frames.cpp -o build/test_probe
           build/test_probe
+          g++ -std=c++17 -Wall -Wextra -Werror -I components tests/test_home.cpp \
+            components/tempco_probe/tempco_home.cpp -o build/test_home
+          build/test_home
       - name: Mise en forme du code C++
         run: |
           pip install "clang-format==13.0.1"
-          clang-format --dry-run -Werror components/tempco_probe/*.cpp components/tempco_probe/*.h tests/test_probe.cpp
+          clang-format --dry-run -Werror components/tempco_probe/*.cpp components/tempco_probe/*.h tests/test_probe.cpp tests/test_home.cpp
       - name: Installation d'ESPHome
         run: pip install "esphome==2026.11.0"
       - name: Compilation

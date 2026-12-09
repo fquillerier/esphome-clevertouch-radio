@@ -1,0 +1,133 @@
+#pragma once
+
+// Pure logic of the heating app (no ESPHome dependency, tested on a PC):
+// the frame buffer the "Écoute" page reads, the rooms and device names saved
+// on the module, the per-room history, and JSON helpers.
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace esphome {
+namespace tempco_probe {
+
+// ---------------------------------------------------------------------------
+// JSON
+
+// The string between quotes, escaped (", \, control characters).
+std::string json_str(const std::string &s);
+// One decimal, '.' separator; "null" for NaN.
+std::string json_num1(float v);
+
+// ---------------------------------------------------------------------------
+// Frames heard, for the "Écoute" page: a fixed ring, numbered from 1.
+
+struct StoredFrame {
+  uint32_t seq{0};
+  uint32_t ms{0};
+  int8_t rssi{0};
+  int16_t foff_10hz{0};  // frequency offset in 10 Hz steps
+  uint8_t len{0};
+  uint8_t data[64]{};
+};
+
+class FrameRing {
+ public:
+  explicit FrameRing(size_t capacity) : buf_(capacity) {}
+  void push(const std::vector<uint8_t> &p, uint32_t ms, float rssi, float foff_khz);
+  uint32_t last_seq() const { return this->next_ - 1; }
+  size_t size() const { return this->count_; }
+  size_t capacity() const { return this->buf_.size(); }
+  // Frames with seq > after, oldest first, at most max. `lost` when some of
+  // them were already overwritten.
+  std::vector<const StoredFrame *> since(uint32_t after, size_t max, bool &lost) const;
+
+ protected:
+  std::vector<StoredFrame> buf_;
+  size_t head_{0};  // next slot to write
+  size_t count_{0};
+  uint32_t next_{1};
+};
+
+// ---------------------------------------------------------------------------
+// Rooms and names, saved on the module (fixed-size, for the preferences).
+
+static const size_t MAX_ROOMS = 12;
+static const size_t MAX_NAMES = 24;
+static const size_t NAME_LEN = 24;
+
+struct RoomCfg {
+  char name[NAME_LEN]{};
+  uint16_t watts{0};
+  uint32_t rx_id{0};  // the receiver (radiator)
+  uint32_t tx_id{0};  // the remote it is paired to
+};
+
+struct RoomsStore {
+  uint8_t n{0};
+  RoomCfg rooms[MAX_ROOMS]{};
+};
+
+struct NameEntry {
+  uint32_t id{0};
+  char name[NAME_LEN]{};
+};
+
+struct NamesStore {
+  uint8_t n{0};
+  NameEntry e[MAX_NAMES]{};
+};
+
+// Copies at most NAME_LEN-1 bytes, never cutting a UTF-8 character.
+void copy_name(char *dst, const std::string &src);
+// index < 0: add. Returns false when full or index out of range.
+bool set_room(RoomsStore &s, int index, const std::string &name, uint16_t watts, uint32_t rx, uint32_t tx);
+bool remove_room(RoomsStore &s, size_t index);
+// Empty name: removes the entry. Returns false when full.
+bool set_name(NamesStore &s, uint32_t id, const std::string &name);
+std::string get_name(const NamesStore &s, uint32_t id);
+
+// ---------------------------------------------------------------------------
+// History: one sample per room every few minutes, in a shared ring.
+
+static const int16_t NO_TEMP = INT16_MIN;
+
+struct Sample {
+  uint32_t minute{0};  // minutes since boot
+  uint8_t room{0};
+  uint8_t mode{0xff};
+  uint8_t power{0xff};    // % of heating, 0xff unknown
+  int16_t temp{NO_TEMP};  // 0.1 C
+  int16_t set{NO_TEMP};   // 0.1 C
+};
+
+class History {
+ public:
+  explicit History(size_t capacity) : buf_(capacity) {}
+  void add(const Sample &s);
+  // Samples of `room` (all rooms if < 0) with minute >= from, oldest first.
+  std::vector<Sample> query(int room, uint32_t from_minute) const;
+  size_t size() const { return this->count_; }
+  size_t capacity() const { return this->buf_.size(); }
+  // Forgets a room's samples (room removed) and shifts the higher indexes down.
+  void drop_room(uint8_t room);
+
+ protected:
+  std::vector<Sample> buf_;
+  size_t head_{0};
+  size_t count_{0};
+};
+
+struct Stats {
+  bool has_temp{false};
+  float min_c{0}, max_c{0};
+  float heat_hours{0};  // full-power equivalent
+  float heat_share{0};  // 0..1 of the samples with heating
+  float kwh{0};
+};
+// Each sample stands for `interval_min` minutes.
+Stats room_stats(const std::vector<Sample> &samples, uint16_t interval_min, uint16_t watts);
+
+}  // namespace tempco_probe
+}  // namespace esphome
