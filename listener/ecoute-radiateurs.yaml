@@ -20,7 +20,7 @@ esphome:
   friendly_name: Écoute radiateurs
   project:
     name: fquillerier.ecoute-radiateurs
-    version: "0.2.0"
+    version: "0.3.0"
 
 esp32:
   variant: esp32

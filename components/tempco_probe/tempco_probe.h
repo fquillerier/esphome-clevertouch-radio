@@ -134,6 +134,10 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void set_crc(bool on);
   void set_tx(bool on);
   void select_preset(size_t index);
+  // Pairing as a Touch E3: beacons for 2 min, accepts the first join request.
+  void start_pairing();
+  void cancel_pairing(const char *why);
+  uint32_t controller_id() const { return this->ctrl_id_; }
   void set_version(const char *v) { this->version_ = v; }
 
  protected:
@@ -146,6 +150,9 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void set_result_(const std::string &msg);
   void publish_counts_();
   void sample_tick_();
+  void pairing_tick_();
+  void calibrate_(float foff_hz, bool quick);
+  void retune_();
   void save_rooms_();
   void save_names_();
   void save_settings_();
@@ -154,7 +161,10 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   struct Settings {
     char title[32]{};
     uint16_t interval_min{10};
+    float corr_hz{0};  // frequency correction of this CC1101
+    bool corr_ready{false};
   };
+  enum PairState : uint8_t { PAIR_NONE = 0, PAIR_BEACON = 1, PAIR_JOINED = 2 };
 
   cc1101::CC1101Component *radio_{nullptr};
   text_sensor::TextSensor *devices_sensor_{nullptr};
@@ -195,6 +205,18 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   std::string emitter_;
   std::string target_;
   const char *version_{""};
+
+  uint32_t ctrl_id_{0};
+  PairState pair_{PAIR_NONE};
+  uint32_t pair_until_ms_{0};
+  uint32_t pair_last_beacon_ms_{0};
+  uint8_t beacon_n_{1};
+  uint32_t pair_rx_{0};
+  uint32_t pair_join_ms_{0};
+  bool pair_polled_{false};
+  uint32_t paired_rx_{0};  // the last radiator paired here (for the app)
+  float cal_sum_{0};
+  uint16_t cal_n_{0};
 };
 
 }  // namespace tempco_probe

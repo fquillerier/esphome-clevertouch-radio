@@ -58,6 +58,22 @@ int main() {
   std::string d = describe(poll);
   CHECK(contains(d, "F14F8B6C -> F11A6571 demande de rapport [19]"), "%s", d.c_str());
 
+  // Pairing frames (PROTOCOL.md: the length byte, 0f and 0d, counts the rest).
+  std::vector<uint8_t> b1 = build_beacon(0xf14f8b6c, 1), b2 = build_beacon(0xf14f8b6c, 2);
+  CHECK(b1.size() == 0x0f && b2.size() == 0x0f, "beacon sizes %u %u", (unsigned) b1.size(), (unsigned) b2.size());
+  CHECK(hex_bytes(std::vector<uint8_t>(b1.begin(), b1.end() - 2)) == "f1 4f 8b 6c c6 f1 10 00 01 00 00 03 04",
+        "beacon odd %s", hex_bytes(b1).c_str());
+  CHECK(hex_bytes(std::vector<uint8_t>(b2.begin(), b2.end() - 2)) == "d0 4f 8b 6c c6 d0 00 00 02 00 00 03 04",
+        "beacon even %s", hex_bytes(b2).c_str());
+  std::vector<uint8_t> b1f = b1;
+  b1f.insert(b1f.begin(), (uint8_t) b1.size());
+  CHECK(app_crc_ok(b1f) && is_e3_layout(b1f) && is_broadcast(get_u32(b1f, 6)), "beacon CRC and broadcast");
+  std::vector<uint8_t> acc = build_accept(0xf14f8b6c, 0xf11a6571);
+  CHECK(acc.size() == 0x0d &&
+            hex_bytes(std::vector<uint8_t>(acc.begin(), acc.end() - 2)) == "f1 4f 8b 6c c6 f1 1a 65 71 01 00",
+        "accept %s", hex_bytes(acc).c_str());
+  CHECK(controller_id_from_mac(0x8b, 0x6c) == 0xf14f8b6c, "controller id");
+
   // A radiator report: room 20.4 C, setpoint 14.5 C reduced.
   std::vector<uint8_t> df =
       frame("f11a6571 c6 f14f8b6c df 20 30 00 40 4b 02 b0 8a 02 45 03 e1 00 64 00 00 da 00 00 00 00 0a 47");

@@ -64,6 +64,14 @@ std::string describe(const std::vector<uint8_t> &p);
 // Poll ("report now") from `from` to `to`, ready for the radio driver: without
 // the length byte (the driver adds it), with the CRC.
 std::vector<uint8_t> build_poll(uint32_t from, uint32_t to);
+// Pairing (docs/PROTOCOL.md, Pairing), same conventions (no length byte, with
+// the CRC). Beacon n: odd "ctrl -> f1 10 00 n", even "d0.. -> d0 00 00 n".
+std::vector<uint8_t> build_beacon(uint32_t ctrl, uint8_t n);
+// The controller's answer to a join request (00 00) from `radiator`.
+std::vector<uint8_t> build_accept(uint32_t ctrl, uint32_t radiator);
+// A controller ID in the E3's range, from the last two MAC bytes
+// (radiators ignore some IDs; f14fxxxx is accepted).
+uint32_t controller_id_from_mac(uint8_t mac4, uint8_t mac5);
 
 // Devices and exchanges heard since boot.
 class Registry {

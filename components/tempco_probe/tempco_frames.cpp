@@ -247,6 +247,43 @@ std::vector<uint8_t> build_poll(uint32_t from, uint32_t to) {
   return e;
 }
 
+static void put_u32(std::vector<uint8_t> &e, uint32_t v) {
+  for (int sh = 24; sh >= 0; sh -= 8)
+    e.push_back((uint8_t) (v >> sh));
+}
+
+static void add_crc(std::vector<uint8_t> &e) {
+  uint16_t c = crc16(e, 0, e.size());
+  e.push_back(c & 0xff);
+  e.push_back(c >> 8);
+}
+
+std::vector<uint8_t> build_beacon(uint32_t ctrl, uint8_t n) {
+  std::vector<uint8_t> e;
+  if (n & 1) {
+    put_u32(e, ctrl);
+    e.insert(e.end(), {0xc6, 0xf1, 0x10, 0x00, n});
+  } else {
+    put_u32(e, 0xd0000000 | (ctrl & 0x00ffffff));
+    e.insert(e.end(), {0xc6, 0xd0, 0x00, 0x00, n});
+  }
+  e.insert(e.end(), {0x00, 0x00, 0x03, 0x04});
+  add_crc(e);
+  return e;
+}
+
+std::vector<uint8_t> build_accept(uint32_t ctrl, uint32_t radiator) {
+  std::vector<uint8_t> e;
+  put_u32(e, ctrl);
+  e.push_back(0xc6);
+  put_u32(e, radiator);
+  e.insert(e.end(), {0x01, 0x00});
+  add_crc(e);
+  return e;
+}
+
+uint32_t controller_id_from_mac(uint8_t mac4, uint8_t mac5) { return 0xf14f0000 | (uint32_t) mac4 << 8 | mac5; }
+
 // ---------------------------------------------------------------------------
 // Registry
 

@@ -20,6 +20,10 @@ static const uint8_t POLL_SENDS = 5;
 // Summary in the log and on the text sensor at most this often.
 static const uint32_t PUBLISH_MS = 5000;
 static const uint32_t SUMMARY_LOG_MS = 300000;
+// Pairing: the E3 beacons once a second and accepts a join request ~530 ms
+// after it (docs/PROTOCOL.md, Pairing).
+static const uint32_t PAIRING_MS = 120000;
+static const uint32_t ACCEPT_DELAY_MS = 530;
 
 // ---------------------------------------------------------------------------
 // Entities
@@ -90,9 +94,9 @@ void TempcoProbe::apply_preset(size_t index) {
   this->radio_->set_symbol_rate(p.symbol_rate);
   this->radio_->set_fsk_deviation(p.deviation_hz);
   this->radio_->set_filter_bandwidth(203e3f);
-  this->radio_->set_frequency(p.freq_hz);
+  this->radio_->set_frequency(p.freq_hz + this->settings_.corr_hz);
   this->radio_->begin_rx();
-  ESP_LOGI(TAG, "réglage radio : %s", p.name);
+  ESP_LOGI(TAG, "réglage radio : %s (correction %.1f kHz)", p.name, this->settings_.corr_hz / 1000);
   this->set_result_(std::string("réglage radio : ") + p.name + ". Appuyez sur la télécommande.");
 }
 
@@ -118,7 +122,16 @@ void TempcoProbe::setup() {
     this->settings_ = Settings{};
     copy_name(this->settings_.title, "Chauffage maison");
   }
+  if (!(this->settings_.corr_hz > -200e3f && this->settings_.corr_hz < 200e3f)) {
+    this->settings_.corr_hz = 0;
+    this->settings_.corr_ready = false;
+  }
   this->radio_->register_listener(this);
+  uint8_t mac[6];
+  get_mac_address_raw(mac);
+  this->ctrl_id_ = controller_id_from_mac(mac[4], mac[5]);
+  if (this->settings_.corr_ready && this->settings_.corr_hz != 0)
+    this->set_timeout(100, [this]() { this->retune_(); });
   if (this->preset_select_ != nullptr)
     this->preset_select_->publish_state((size_t) 0);
   if (this->crc_switch_ != nullptr)
@@ -134,6 +147,7 @@ void TempcoProbe::setup() {
   this->set_interval("tick", 250, [this]() {
     this->test_tick_();
     this->sample_tick_();
+    this->pairing_tick_();
     uint32_t now = millis();
     if (this->counts_dirty_ && now - this->last_publish_ms_ >= PUBLISH_MS) {
       this->last_publish_ms_ = now;
@@ -180,6 +194,32 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
     ESP_LOGI(TAG, "IDs proposés pour les tests : émetteur %s, récepteur %s", id_text(from).c_str(),
              id_text(to).c_str());
   }
+  // Frequency correction from every good E3 frame (offset = signal - tuned).
+  this->calibrate_(freq_offset, this->pair_ != PAIR_NONE);
+  uint8_t cmd = p[10];
+  if (this->pair_ == PAIR_BEACON && cmd == 0x00 && to == this->ctrl_id_ && from != this->ctrl_id_) {
+    // Join request: accept it like the E3, ~530 ms later.
+    this->pair_ = PAIR_JOINED;
+    this->pair_rx_ = from;
+    this->pair_join_ms_ = now;
+    this->pair_polled_ = false;
+    std::vector<uint8_t> acc = build_accept(this->ctrl_id_, from);
+    this->set_timeout("accept", ACCEPT_DELAY_MS, [this, acc]() { this->send_(acc); });
+    this->set_result_("Appairage : " + id_text(from) + " demande à rejoindre, acceptation envoyée…");
+    ESP_LOGI(TAG, "appairage : demande de %s, acceptation dans %u ms", id_text(from).c_str(),
+             (unsigned) ACCEPT_DELAY_MS);
+  } else if (this->pair_ == PAIR_BEACON && cmd == 0x01 && to != this->ctrl_id_ && !is_broadcast(from)) {
+    ESP_LOGI(TAG, "appairage : %s est passé en mode appairage (ancien contrôleur %s)", id_text(from).c_str(),
+             id_text(to).c_str());
+    this->set_result_("Appairage : " + id_text(from) + " est en mode appairage (il était lié à " + id_text(to) +
+                      "), en attente de sa demande…");
+  } else if (this->pair_ == PAIR_JOINED && from == this->pair_rx_ && to == this->ctrl_id_ && cmd == 0xdf) {
+    this->pair_ = PAIR_NONE;
+    this->paired_rx_ = from;
+    this->set_ids(id_text(this->ctrl_id_), id_text(from));
+    this->set_result_("Appairage réussi : premier rapport de " + id_text(from) + " reçu. " + text);
+    ESP_LOGI(TAG, "appairage réussi : %s", text.c_str());
+  }
   if (this->test_ != TEST_NONE && from == this->test_to_) {
     char buf[32];
     snprintf(buf, sizeof(buf), " (%u ms, %.0f dBm)", (unsigned) (now - this->test_last_send_ms_), rssi);
@@ -197,6 +237,8 @@ void TempcoProbe::on_tx_switch(bool on) {
   } else {
     if (this->test_ != TEST_NONE)
       this->finish_test_("test arrêté : émission désactivée", false);
+    if (this->pair_ != PAIR_NONE)
+      this->cancel_pairing("émission désactivée");
     ESP_LOGI(TAG, "émission interdite");
   }
 }
@@ -205,8 +247,8 @@ bool TempcoProbe::prepare_test_(const char *what, uint32_t &from, uint32_t &to) 
   std::string err;
   if (this->tx_switch_ == nullptr || !this->tx_switch_->state)
     err = "activez d'abord « Autoriser l'émission »";
-  else if (this->test_ != TEST_NONE)
-    err = "un test est déjà en cours";
+  else if (this->test_ != TEST_NONE || this->pair_ != PAIR_NONE)
+    err = "un test ou un appairage est déjà en cours";
   else if (!parse_id(this->emitter_, from))
     err = "ID émetteur invalide (8 caractères hexadécimaux, ex. F14F8B6C)";
   else if (!parse_id(this->target_, to))
@@ -500,6 +542,12 @@ std::string TempcoProbe::json_state() {
   j += ",\"emitter\":" + json_str(this->emitter_) + ",\"target\":" + json_str(this->target_);
   j += ",\"result\":" + json_str(this->result_);
   j += ",\"testing\":" + std::string(this->test_ != TEST_NONE ? "true" : "false");
+  j += ",\"ctrl\":" + json_str(id_text(this->ctrl_id_));
+  j += ",\"pairing\":" + std::to_string((int) this->pair_);
+  j += ",\"pair_left\":" +
+       std::to_string(this->pair_ == PAIR_BEACON ? (int32_t) (this->pair_until_ms_ - now) / 1000 : 0);
+  j += ",\"paired\":" + json_str(this->paired_rx_ ? id_text(this->paired_rx_) : std::string(""));
+  j += ",\"corr\":" + json_num1(this->settings_.corr_ready ? this->settings_.corr_hz / 1000 : NAN);
   j += ",\"valid\":" + std::to_string(this->registry_.valid_frames());
   j += ",\"other\":" + std::to_string(this->registry_.other_frames());
   j +=
@@ -612,6 +660,99 @@ std::string TempcoProbe::json_history(int room, uint32_t hours) {
     j += "]}";
   }
   return j + "]}";
+}
+
+// ---------------------------------------------------------------------------
+// Pairing as a Touch E3
+
+void TempcoProbe::start_pairing() {
+  if (this->tx_switch_ == nullptr || !this->tx_switch_->state) {
+    this->set_result_("Appairage non lancé : activez d'abord « Autoriser l'émission »");
+    return;
+  }
+  if (this->test_ != TEST_NONE || this->pair_ != PAIR_NONE) {
+    this->set_result_("Appairage non lancé : un test ou un appairage est déjà en cours");
+    return;
+  }
+  this->pair_ = PAIR_BEACON;
+  this->pair_until_ms_ = millis() + PAIRING_MS;
+  this->pair_last_beacon_ms_ = 0;
+  this->pair_rx_ = 0;
+  this->set_result_("Appairage en cours (2 min) en tant que " + id_text(this->ctrl_id_) +
+                    " : mettez le radiateur en mode appairage (bouton du récepteur 5 s, voyant orange "
+                    "clignotant).");
+  ESP_LOGI(TAG, "appairage : balises en tant que %s pendant 2 min", id_text(this->ctrl_id_).c_str());
+}
+
+void TempcoProbe::cancel_pairing(const char *why) {
+  if (this->pair_ == PAIR_NONE)
+    return;
+  this->pair_ = PAIR_NONE;
+  this->cancel_timeout("accept");
+  this->set_result_(std::string("Appairage arrêté : ") + why);
+  ESP_LOGW(TAG, "appairage arrêté : %s", why);
+}
+
+void TempcoProbe::pairing_tick_() {
+  if (this->pair_ == PAIR_NONE)
+    return;
+  uint32_t now = millis();
+  if (this->pair_ == PAIR_BEACON) {
+    if ((int32_t) (now - this->pair_until_ms_) > 0) {
+      this->cancel_pairing("aucun radiateur n'a demandé à rejoindre en 2 min. Vérifiez qu'il clignote orange, "
+                           "rapprochez le module, ou essayez un autre réglage radio.");
+      return;
+    }
+    if (this->pair_last_beacon_ms_ == 0 || now - this->pair_last_beacon_ms_ >= 1000) {
+      this->pair_last_beacon_ms_ = now;
+      this->send_(build_beacon(this->ctrl_id_, this->beacon_n_));
+      this->beacon_n_ = this->beacon_n_ == 255 ? 1 : this->beacon_n_ + 1;
+    }
+    return;
+  }
+  // Joined: the first report usually follows within ~2 s; otherwise ask once.
+  uint32_t since = now - this->pair_join_ms_;
+  if (!this->pair_polled_ && since > 3000) {
+    this->pair_polled_ = true;
+    this->send_(build_poll(this->ctrl_id_, this->pair_rx_));
+  }
+  if (since > 30000) {
+    this->pair_ = PAIR_NONE;
+    this->paired_rx_ = this->pair_rx_;
+    this->set_ids(id_text(this->ctrl_id_), id_text(this->pair_rx_));
+    this->set_result_("Appairage probable de " + id_text(this->pair_rx_) +
+                      " : demande acceptée, mais pas encore de rapport. Il devrait arriver avec son rapport "
+                      "régulier (2,5 à 4 min) ; sinon, recommencez.");
+  }
+}
+
+// Average offset of the frames heard (signal - tuned): after 8 frames the first
+// time (1 while pairing), then every 32 if more than 3 kHz off.
+void TempcoProbe::calibrate_(float foff_hz, bool quick) {
+  this->cal_sum_ += foff_hz;
+  this->cal_n_++;
+  if (this->cal_n_ < (this->settings_.corr_ready ? 32 : quick ? 1 : 8))
+    return;
+  float avg = this->cal_sum_ / this->cal_n_;
+  int n = this->cal_n_;
+  this->cal_sum_ = 0;
+  this->cal_n_ = 0;
+  if (this->settings_.corr_ready && fabsf(avg) <= 3000)
+    return;
+  float c = this->settings_.corr_hz + avg;
+  this->settings_.corr_hz = c < -200e3f ? -200e3f : c > 200e3f ? 200e3f : c;
+  this->settings_.corr_ready = true;
+  this->save_settings_();
+  ESP_LOGI(TAG, "correction de fréquence : %.1f kHz (écart moyen %.1f kHz sur %d trames)",
+           this->settings_.corr_hz / 1000, avg / 1000, n);
+  this->retune_();
+}
+
+void TempcoProbe::retune_() {
+  const Preset &p = presets()[this->preset_];
+  this->radio_->set_idle();
+  this->radio_->set_frequency(p.freq_hz + this->settings_.corr_hz);
+  this->radio_->begin_rx();
 }
 
 }  // namespace tempco_probe

@@ -154,6 +154,15 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
     this->defer([p]() { p->start_poll(); });
   if (request->hasArg("rejouer"))
     this->defer([p]() { p->start_replay(); });
+  if (request->hasArg("appairer")) {
+    bool on = request->arg("appairer") == "1";
+    this->defer([p, on]() {
+      if (on)
+        p->start_pairing();
+      else
+        p->cancel_pairing("annulé depuis l'application");
+    });
+  }
   if (request->hasArg("recap"))
     this->defer([p]() { p->log_summary(); });
   if (request->hasArg("nom_id")) {

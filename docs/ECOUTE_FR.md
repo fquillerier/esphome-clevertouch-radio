@@ -130,6 +130,40 @@ la puissance du radiateur.
 
 Ces essais ne modifient ni l'appairage ni les télécommandes.
 
+### Essai 5 : appairer un radiateur au module (émet, change l'appairage)
+
+L'Epok fait partie des radiateurs compatibles Touch E3 : son récepteur peut
+être appairé directement à une centrale. Le module se fait passer pour une
+Touch E3, comme le projet d'origine avec ses Yali Digital (procédure décrite
+dans [PROTOCOL.md](PROTOCOL.md#pairing)).
+
+Dans **Plus › Dépannage › Tests et appairage** :
+
+1. Activez **Autoriser l'émission**.
+2. Touchez **Lancer l'appairage** : le module appelle une fois par seconde
+   pendant 2 min, avec son propre identifiant (affiché, dans la plage `F14F…`
+   de la Touch E3).
+3. Sur le récepteur du radiateur, maintenez le bouton 5 s : le voyant
+   clignote orange.
+4. « Appairage réussi » s'affiche au premier rapport du radiateur. Touchez
+   **Créer la pièce avec ce radiateur**, puis saisissez sa puissance.
+
+Le module corrige tout seul l'écart de fréquence de son CC1101 à partir des
+trames entendues (affiché sous « Correction de fréquence »). Faites le premier
+essai avec le module à 1 ou 2 m du radiateur.
+
+Après l'appairage, la télécommande ne pilote plus ce radiateur. Pour revenir
+en arrière : récepteur, bouton 5 s (voyant orange) ; télécommande, OK 10 s,
+« + » jusqu'à « rF INI », OK.
+
+**Le pilotage depuis l'application n'est pas encore actif** : une fois appairé,
+le radiateur garde ses derniers réglages et continue de se réguler seul, et
+l'application affiche ce qu'il renvoie (température, consigne, chauffe).
+
+**Tester un récepteur démonté** : il se branche sur le 230 V. Ne l'alimentez
+que dans son boîtier fermé, avec un câble et une prise adaptés, et faites
+réaliser le branchement par une personne compétente si vous avez un doute.
+
 ## Envoyer les résultats
 
 Dans la fenêtre d'écoute : **Copier**, **Exporter** (fichier texte) ou
