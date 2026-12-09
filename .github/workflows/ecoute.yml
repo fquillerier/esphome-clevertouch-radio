@@ -41,7 +41,7 @@ jobs:
       - name: Fichiers à flasher
         run: |
           mkdir -p dist
-          B=listener/.esphome/build/ecoute-radiateurs/.pioenvs/ecoute-radiateurs
+          B=$(dirname "$(find listener/.esphome/build/ecoute-radiateurs -name firmware.factory.bin | head -1)")
           cp "$B/firmware.factory.bin" dist/ecoute-radiateurs-installation.bin
           cp "$B/firmware.ota.bin" dist/ecoute-radiateurs-mise-a-jour.bin
           ls -l dist
