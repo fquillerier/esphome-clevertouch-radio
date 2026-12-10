@@ -4,7 +4,8 @@
 # point d'accès Wi-Fi « Ecoute-Radiateurs » pour choisir votre réseau, puis
 # tout se passe dans son application web (http://ecoute-radiateurs.local ou
 # son adresse IP) : Accueil, Historique, Plus et Dépannage (écoute radio).
-# S'il y a un Home Assistant, il le découvre aussi tout seul.
+# Home Assistant (facultatif) le reçoit par MQTT chiffré (TLS), réglé dans
+# Plus › Home Assistant : aucun port à ouvrir dans la box.
 #
 # Il écoute, décode et liste ce qu'il entend. Il n'émet que pendant les deux
 # tests, et seulement quand « Autoriser l'émission » est activé (toujours
@@ -20,7 +21,7 @@ esphome:
   friendly_name: Écoute radiateurs
   project:
     name: fquillerier.ecoute-radiateurs
-    version: "0.3.0"
+    version: "0.4.0"
 
 esp32:
   variant: esp32
@@ -44,14 +45,28 @@ captive_portal:
 improv_serial:
 
 # Pas de web_server ESPHome : l'application (composant tempco_probe) occupe la
-# page d'accueil. La mise à jour passe par Plus › Mise à jour (adresse /update).
+# page d'accueil. La mise à jour passe par Plus › Mise à jour (adresse /update),
+# protégée par le mot de passe de l'application. Pas d'API ESPHome ni de mise à
+# jour réseau ESPHome : rien d'autre n'écoute sur le réseau.
 ota:
-  - platform: esphome
   - platform: web_server
 
-# Facultatif : seulement utile avec Home Assistant.
-api:
+# Heure par Internet : programmes et historique daté.
+time:
+  - platform: sntp
+    id: heure
+    timezone: Europe/Paris
+
+# Home Assistant par MQTT chiffré (TLS, certificat vérifié par les autorités
+# publiques, Let's Encrypt par exemple). Serveur, port et identifiants se
+# règlent dans l'application ; rien n'est inscrit dans le firmware.
+mqtt:
+  broker: non-configure
+  tls: true
+  enable_on_boot: false
   reboot_timeout: 0s
+  discovery: true
+  log_topic: null
 
 external_components:
   - source:
@@ -106,6 +121,7 @@ cc1101:
   bs_limit: Disabled
 
 tempco_probe:
+  time_id: heure
 
 # Qualité du Wi-Fi, utile pour placer le boîtier.
 sensor:

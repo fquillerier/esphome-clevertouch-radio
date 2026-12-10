@@ -112,12 +112,27 @@ class History {
   size_t capacity() const { return this->buf_.size(); }
   // Forgets a room's samples (room removed) and shifts the higher indexes down.
   void drop_room(uint8_t room);
+  // For saving in flash: the samples oldest first, 12 bytes each, after a
+  // 6-byte header (magic "TH", version, count). load() returns false and keeps
+  // nothing on a bad blob.
+  std::vector<uint8_t> serialize() const;
+  bool load(const uint8_t *data, size_t len);
 
  protected:
   std::vector<Sample> buf_;
   size_t head_{0};
   size_t count_{0};
 };
+
+// Alerts of a room. silent: the radiator was heard but not for `silent_ms`, or
+// never heard after the module has been up that long. cold: its last reported
+// temperature (still fresh) is below the threshold.
+struct RoomAlert {
+  bool silent{false};
+  bool cold{false};
+};
+RoomAlert room_alert(bool configured, bool heard, uint32_t age_ms, bool has_temp, float temp_c, float cold_c,
+                     uint32_t uptime_ms, uint32_t silent_ms);
 
 struct Stats {
   bool has_temp{false};

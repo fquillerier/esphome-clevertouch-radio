@@ -192,6 +192,8 @@ dialog .row{justify-content:flex-end;margin-top:12px}
     </div>
     <div class="sect">Module</div>
     <div class="list">
+      <a data-go="secu">Sécurité <span id="p-secu">›</span></a>
+      <a data-go="alertes">Alertes <span id="p-al">›</span></a>
       <a data-go="reseau">Réseau Wi-Fi <span id="p-net">›</span></a>
       <a data-go="maj">Mise à jour <span id="p-ver">›</span></a>
       <a data-go="ha">Home Assistant <span id="p-ha">›</span></a>
@@ -254,8 +256,40 @@ dialog .row{justify-content:flex-end;margin-top:12px}
   <!-- Plus › Home Assistant -->
   <section class="view" id="v-ha">
     <button class="back" data-go="plus">‹ Plus</button>
-    <div class="card"><div class="lbl">Home Assistant <span id="ha-st">—</span></div>
-      <p class="note" style="margin-top:0">Facultatif. Si vous avez Home Assistant, le module y apparaît tout seul : Paramètres › Appareils et services › ESPHome, « Écoute radiateurs ». Il y retrouve les compteurs, la dernière trame et les tests. Le chauffage n'y sera ajouté qu'une fois le pilotage disponible.</p></div>
+    <div class="card form">
+      <div class="lbl">Home Assistant par MQTT <span id="ha-st">—</span></div>
+      <p class="note" style="margin:0">Le module se connecte lui-même à votre serveur MQTT (par exemple Mosquitto dans votre Home Assistant), en chiffré (TLS). Aucun port à ouvrir dans la box de la maison. Home Assistant découvre alors, par pièce : température, consigne, chauffe, « radiateur muet » et « température basse », et sait si le module est hors ligne.</p>
+      <div class="row" style="justify-content:space-between"><b style="font-weight:600">Activer</b><label class="sw"><input type="checkbox" id="mq-on"><span></span></label></div>
+      <label>Adresse du serveur MQTT<input type="text" id="mq-host" maxlength="63" placeholder="ex. mqtt.mondomaine.fr" autocomplete="off" autocapitalize="off"></label>
+      <label>Port<input type="number" id="mq-port" min="1" max="65535" placeholder="8883"></label>
+      <label>Utilisateur<input type="text" id="mq-user" maxlength="32" autocomplete="off" autocapitalize="off"></label>
+      <label>Mot de passe<input type="password" id="mq-pass" maxlength="64" autocomplete="new-password"></label>
+      <div class="warnbox">Le certificat du serveur doit être délivré par une autorité reconnue (Let's Encrypt, par exemple) et correspondre à son adresse : le module le vérifie. Un certificat auto-signé sera refusé.</div>
+      <div class="row"><button class="btn p" id="mq-save">Enregistrer et redémarrer</button></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-secu">
+    <button class="back" data-go="plus">‹ Plus</button>
+    <div class="card form">
+      <div class="lbl">Mot de passe de l'application <span id="se-st">—</span></div>
+      <p class="note" style="margin:0">Il protège l'application, ses réglages et la mise à jour du firmware. Le navigateur le demande une fois : utilisateur <b>admin</b>.</p>
+      <label>Nouveau mot de passe (8 à 32 caractères)<input type="password" id="se-p1" maxlength="32" autocomplete="new-password"></label>
+      <label>Confirmez<input type="password" id="se-p2" maxlength="32" autocomplete="new-password"></label>
+      <div class="row"><button class="btn p" id="se-save">Enregistrer</button></div>
+      <p class="note" style="margin:0">Mot de passe oublié : il faut réinstaller le firmware par câble USB (web.esphome.io) en effaçant le module, ce qui efface aussi les pièces et les réglages.</p>
+    </div>
+  </section>
+
+  <section class="view" id="v-alertes">
+    <button class="back" data-go="plus">‹ Plus</button>
+    <div class="card">
+      <div class="lbl">Température basse <span id="al-v">—</span></div>
+      <input type="range" min="0" max="15" step="0.5" id="al-c">
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)"><span>0 °C</span><span>5</span><span>10</span><span>15 °C</span></div>
+      <p class="note">Alerte quand une pièce descend sous ce seuil (risque de gel). « Radiateur muet » : aucune nouvelle d'un radiateur depuis 30 min. Les alertes s'affichent sur l'Accueil et, si MQTT est activé, dans Home Assistant, avec « module hors ligne ».</p>
+    </div>
+    <div class="card"><div class="lbl">Alertes en cours</div><div id="al-list"></div></div>
   </section>
 
   <!-- Plus › Module -->
@@ -265,7 +299,7 @@ dialog .row{justify-content:flex-end;margin-top:12px}
       <input type="text" id="mo-title" maxlength="31"><div class="row"><button class="btn p" id="mo-save">Enregistrer</button></div></div>
     <div class="card"><div class="lbl">État</div><dl class="kv" id="modkv"></dl></div>
     <div class="card"><div class="row"><button class="btn d" id="mo-reboot">Redémarrer le module</button></div>
-      <p class="note">Les pièces, les noms et les réglages sont gardés. L'historique et la fenêtre d'écoute sont en mémoire vive : ils repartent de zéro.</p></div>
+      <p class="note">Les pièces, les noms, les réglages et l'historique sont gardés (l'historique est sauvegardé juste avant). La fenêtre d'écoute repart de zéro.</p></div>
   </section>
 
   <!-- Plus › Application -->
@@ -380,7 +414,7 @@ $("theme").onclick=e=>{const b=e.target.closest("button");if(!b)return;try{local
 applyTheme();
 
 // ---------- navigation
-const TAB_OF={home:"home",hist:"hist",plus:"plus",pieces:"plus",piece:"plus",reseau:"plus",maj:"plus",ha:"plus",module:"plus",appli:"plus",dep:"plus"};
+const TAB_OF={secu:"plus",alertes:"plus",home:"home",hist:"hist",plus:"plus",pieces:"plus",piece:"plus",reseau:"plus",maj:"plus",ha:"plus",module:"plus",appli:"plus",dep:"plus"};
 function show(v){S.view=v;document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));
   document.querySelectorAll(".tabs a").forEach(a=>a.classList.toggle("on",a.dataset.tab===TAB_OF[v]));
   $("main").classList.toggle("wide",v==="dep");scrollTo(0,0);
@@ -417,6 +451,10 @@ function renderAll(){
 }
 
 // ---------- Accueil
+function alertList(){const st=S.st,out=[];
+  st.rooms.forEach(r=>{if(r.cold)out.push("<b>"+esc(r.name)+"</b> : "+f1(r.temp)+" °C, sous le seuil de "+f1(st.cold)+" °C.");
+    if(r.silent)out.push("<b>"+esc(r.name)+"</b> : "+(r.ms==null?"radiateur jamais entendu depuis le démarrage du module.":"pas de nouvelles depuis "+agoTxt(r.ms)+"."))});
+  return out}
 function roomState(r){
   const stale=r.ms==null||(Date.now()-at(r.ms))>20*60000;
   return{stale,heat:r.power>0,noreport:r.temp==null}
@@ -429,10 +467,10 @@ function renderHome(){
   $("heating").innerHTML=known.length?known.filter(r=>r.power>0).length+'<small style="font-size:14px"> / '+rooms.length+"</small>":"—";
   const kw=known.reduce((a,r)=>a+r.power/100*r.watts,0)/1000;
   $("kw").innerHTML=known.length?f1(kw)+'<small style="font-size:14px"> kW</small>':"—";
-  const al=[];
-  rooms.forEach(r=>{const s=roomState(r);if(r.rx&&r.ms==null)al.push("<b>"+esc(r.name)+"</b> : radiateur jamais entendu depuis le démarrage du module.");
-    else if(r.ms!=null&&s.stale)al.push("<b>"+esc(r.name)+"</b> : pas de nouvelles depuis "+agoTxt(r.ms)+".")});
-  $("alerts").innerHTML=al.slice(0,3).map(a=>'<div class="banner">⚠ <div>'+a+"</div></div>").join("");
+  const al=alertList();
+  let ban=al.slice(0,3).map(a=>'<div class="banner">⚠ <div>'+a+"</div></div>").join("");
+  if(!st.auth)ban='<div class="banner info" data-go="secu" style="cursor:pointer">🔒 <div><b>Définissez un mot de passe</b> pour protéger l\'application : Plus › Sécurité.</div></div>'+ban;
+  $("alerts").innerHTML=ban;
   if(!rooms.length){$("rooms").innerHTML='<div class="room add" data-go="pieces" style="grid-column:1/-1;min-height:150px">＋<br><b style="color:var(--text)">Aucune pièce configurée</b><br>Plus › Pièces et radiateurs<br><small>Les identifiants se trouvent dans Dépannage › Appareils entendus</small></div>';return}
   $("rooms").innerHTML=rooms.map((r,i)=>{
     const s=roomState(r),m=modeOf(r.mode);
@@ -498,9 +536,10 @@ function renderHist(){
   const sel=document.querySelector("#hchips .sel");if(sel)sel.scrollIntoView({inline:"center",block:"nearest"});
   $("relv").textContent=st.interval+" min";$("rel").value=st.interval;
   const days=rooms.length?st.hist_capacity/rooms.length*st.interval/1440:0;
-  $("relnote").textContent=rooms.length?"Le module garde environ "+(days>=2?Math.round(days)+" jours":Math.round(days*24)+" heures")+" d'historique pour "+plural(rooms.length,"pièce")+", en mémoire vive : il repart de zéro à chaque redémarrage.":"Configurez des pièces pour commencer l'historique.";
+  $("relnote").textContent=rooms.length?"Le module garde environ "+(days>=2?Math.round(days)+" jours":Math.round(days*24)+" heures")+" d'historique pour "+plural(rooms.length,"pièce")+". Il est gardé en mémoire flash (sauvegarde toutes les 30 min et avant un redémarrage).":"Configurez des pièces pour commencer l'historique.";
   if(!rooms.length){$("hchart").innerHTML='<div class="empty">Aucune pièce configurée.</div>';$("hleg").innerHTML=$("htiles").innerHTML="";$("hlist").style.display="none";return}
   if(!H){$("hchart").innerHTML='<div class="empty">Chargement…</div>';return}
+  if(H.time_ok===false){$("hchart").innerHTML='<div class="empty">En attente de l\'heure par Internet : les relevés commencent dès qu\'elle est connue.</div>';$("hleg").innerHTML=$("htiles").innerHTML="";$("hlist").style.display="none";return}
   const ser=H.rooms.map(h=>({r:rooms[h.i],i:h.i,h}));
   if(S.hroom==="all"){
     $("htitle").textContent="Toutes les pièces";
@@ -534,13 +573,27 @@ function renderPlus(){
   $("p-rooms").textContent=plural(st.rooms.length,"pièce")+" ›";
   $("p-net").textContent=(m.wifi?m.wifi.ip:"—")+" ›";
   $("p-ver").textContent=(st.version||"—")+" ›";
-  $("p-ha").innerHTML=m.ha?'<span class="g">Connecté ›</span>':"Non connecté ›";
   $("m-ver").textContent=st.version||"—";
-  $("ha-st").textContent=m.ha?"connecté":"non connecté";
+  const mq=st.mqtt||{};$("ha-st").textContent=!mq.enabled?"désactivé":mq.connected?"connecté":"non connecté";
+  $("p-ha").innerHTML=!mq.enabled?"Désactivé ›":mq.connected?'<span class="g">Connecté ›</span>':"Non connecté ›";
+  if(S.view!=="ha"||!S.mqInit){$("mq-on").checked=mq.enabled;$("mq-host").value=mq.host||"";$("mq-port").value=mq.port||8883;$("mq-user").value=mq.user||"";$("mq-pass").placeholder=mq.has_pass?"inchangé":"";if(S.view==="ha")S.mqInit=true}
+  $("p-secu").innerHTML=st.auth?'<span class="g">Mot de passe défini ›</span>':"À définir ›";$("se-st").textContent=st.auth?"défini":"aucun";
+  const al=alertList();$("p-al").textContent=(al.length?plural(al.length,"alerte")+" · ":"")+"seuil "+f1(st.cold)+" °C ›";
+  if(document.activeElement!==$("al-c")){$("al-c").value=st.cold;$("al-v").textContent=f1(st.cold)+" °C"}
+  $("al-list").innerHTML=al.length?al.map(a=>'<div class="banner" style="margin-bottom:8px">⚠ <div>'+a+"</div></div>").join(""):'<p class="note" style="margin:0">Aucune alerte.</p>';
   $("netkv").innerHTML=m.wifi?"<dt>Réseau</dt><dd>"+esc(m.wifi.ssid)+"</dd><dt>Signal</dt><dd>"+m.wifi.rssi+" dBm</dd><dt>Adresse</dt><dd>"+esc(m.wifi.ip)+"</dd><dt>Adresse MAC</dt><dd>"+esc(m.mac||"")+"</dd>":"<dt>État</dt><dd>non connecté</dd>";
   const up=m.uptime||0;
   $("modkv").innerHTML="<dt>Nom réseau</dt><dd>"+esc(m.name||"")+".local</dd><dt>Allumé depuis</dt><dd>"+(up<3600?Math.round(up/60)+" min":up<172800?Math.round(up/3600)+" h":Math.round(up/86400)+" jours")+"</dd><dt>Mémoire libre</dt><dd>"+(m.heap?Math.round(m.heap/1024)+" Ko":"—")+"</dd><dt>Historique</dt><dd>"+st.hist_used+" / "+st.hist_capacity+" relevés</dd>";
 }
+$("se-save").onclick=async()=>{const a=$("se-p1").value,b=$("se-p2").value;if(a.length<8){toast("8 caractères au minimum");return}if(a!==b){toast("Les deux mots de passe diffèrent");return}
+  if(await act("mdp="+encodeURIComponent(a))){$("se-p1").value=$("se-p2").value="";toast("Enregistré : le navigateur va le demander (utilisateur admin)")}};
+$("al-c").oninput=e=>$("al-v").textContent=f1(+e.target.value)+" °C";
+$("al-c").onchange=e=>act("seuil="+e.target.value,"Seuil : "+f1(+e.target.value)+" °C");
+$("mq-save").onclick=async()=>{const on=$("mq-on").checked,h=$("mq-host").value.trim(),pw=$("mq-pass").value;
+  if(on&&!h){toast("Adresse du serveur manquante");return}
+  if(!confirm("Enregistrer et redémarrer le module ?"))return;
+  const keep=pw===""&&S.st.mqtt&&S.st.mqtt.has_pass?1:0;
+  if(await act("mq_on="+(on?1:0)+"&mq_host="+encodeURIComponent(h)+"&mq_port="+(+$("mq-port").value||8883)+"&mq_user="+encodeURIComponent($("mq-user").value.trim())+"&mq_pass="+encodeURIComponent(pw)+"&mq_keep="+keep,"Enregistré : le module redémarre…")){$("mq-pass").value="";S.mqInit=false}};
 $("mo-save").onclick=()=>act("titre="+encodeURIComponent($("mo-title").value.trim()),"Nom enregistré");
 $("mo-reboot").onclick=()=>{if(confirm("Redémarrer le module ? L'historique et la fenêtre d'écoute repartiront de zéro."))act("redemarrer=1","Redémarrage…")};
 $("w-save").onclick=async()=>{const s=$("w-ssid").value.trim();if(!s){toast("Nom du réseau manquant");return}
@@ -662,18 +715,18 @@ function demo(path){
     if(q.has("reprendre")){D.e="F14F8B6C";D.r="F11A6571"}if(q.has("appairer")){D.pairing=q.get("appairer")==="1"?1:0;if(D.pairing){D.result="Appairage en cours (2 min) en tant que F14F3A7C : mettez le radiateur en mode appairage.";setTimeout(()=>{D.pairing=0;D.paired="F1300001";D.result="Appairage réussi : premier rapport de F1300001 reçu. F1300001 -> F14F3A7C rapport d'état [df] : pièce 18,9 °C, consigne 7,0 °C (auto, période confort)"},6000)}}if(q.has("interroger"))D.result="Interrogation réussie (412 ms, -57 dBm) : F11A6571 -> F14F8B6C rapport d'état [df] : pièce 20,8 °C, consigne 21,0 °C (confort)";
     if(q.has("nom_id")){const v=q.get("nom");if(v)D.names[q.get("nom_id")]=v;else delete D.names[q.get("nom_id")]}
     if(q.has("piece")){const r={name:q.get("p_nom"),watts:+q.get("p_w"),rx:q.get("p_rx").toUpperCase(),tx:q.get("p_tx").toUpperCase()};const i=+q.get("piece");if(i<0)D.rooms.push(r);else D.rooms[i]=r}
-    if(q.has("suppr_piece"))D.rooms.splice(+q.get("suppr_piece"),1);if(q.has("titre"))D.title=q.get("titre");if(q.has("releve"))D.interval=+q.get("releve");
+    if(q.has("mdp"))D.auth=true;if(q.has("seuil"))D.cold=+q.get("seuil");if(q.has("mq_host"))D.mq=q.get("mq_on")==="1"?q.get("mq_host"):"";if(q.has("suppr_piece"))D.rooms.splice(+q.get("suppr_piece"),1);if(q.has("titre"))D.title=q.get("titre");if(q.has("releve"))D.interval=+q.get("releve");
     return Promise.resolve({ok:true})}
   if(!D.frames.length){[[-62,12.9,"20 f1 4f 8b 6c c6 f1 1a 65 71 45 00 00 4b 02 b0 94 02 b2 00 e1 00 64 00 00 b2 10 05 0c 8f 3e","F14F8B6C -> F11A6571 consigne envoyée [45] : pièce 20,4 °C, consigne 21,0 °C (confort), puissance 0 %, horloge 16:05:12",1],[-57,24.3,"0f f1 1a 65 71 c6 f1 4f 8b 6c 01 00 0a 47 e2 90","F11A6571 -> F14F8B6C accusé de réception [01]",1],[-57,24.2,"23 f1 1a 65 71 c6 f1 4f 8b 6c df 20 30 01 40 4b 02 b0 8a 02 b2 00 e1 00 64 64 64 da 00 00 00 00 0a 47 77 a4","F11A6571 -> F14F8B6C rapport d'état [df] : pièce 20,4 °C, consigne 21,0 °C (confort), puissance 100 %",1],[-71,12.4,"0f 05 91 a2 7c 00 4e 13 ff 02 88 10 77 3a 9c c1","trame d'un autre format (16 octets) : 0f 05 91 a2 7c 00 4e 13 ff 02 88 10 77 3a 9c c1",0]].forEach(a=>dpush(...a))}
   if(path.startsWith("/api/trames")){const s=+path.split("=")[1];
     return Promise.resolve({now:dms(),last:D.seq,lost:false,frames:D.frames.filter(f=>f.n>s)})}
   if(path.startsWith("/api/historique")){const h=+new URLSearchParams(path.split("?")[1]).get("heures")||24,now=Math.floor(dms()/60000);
-    return Promise.resolve({now_min:now,interval:D.interval,rooms:D.rooms.map((r,i)=>{const s=[];if(i<2)for(let m=Math.max(0,now-h*60);m<=now;m+=10){const hr=((m/60)+16)%24,sp=i===1&&hr>21?7:(hr<6.5||hr>22.5)?17:(i?19:21);const t=sp-0.6+Math.sin(m/90+i)*0.7;s.push([m,+t.toFixed(1),sp,t<sp?(t<sp-0.4?100:60):0,0])}
+    return Promise.resolve({time_ok:true,now_min:now,interval:D.interval,rooms:D.rooms.map((r,i)=>{const s=[];if(i<2)for(let m=Math.max(0,now-h*60);m<=now;m+=10){const hr=((m/60)+16)%24,sp=i===1&&hr>21?7:(hr<6.5||hr>22.5)?17:(i?19:21);const t=sp-0.6+Math.sin(m/90+i)*0.7;s.push([m,+t.toFixed(1),sp,t<sp?(t<sp-0.4?100:60):0,0])}
       const ts=s.map(p=>p[1]),hrs=s.reduce((a,p)=>a+p[3]/100,0)/6;return{i,stats:{min:ts.length?Math.min(...ts):null,max:ts.length?Math.max(...ts):null,hours:+hrs.toFixed(1),share:s.length?Math.round(s.filter(p=>p[3]>0).length/s.length*100):0,kwh:+(hrs*r.watts/1000).toFixed(1)},s}})})}
   const ms=dms(),dev=(id,to,c,r,cmds,room,set,mode,power,ago)=>({id,to,name:D.names[id]||(D.rooms.find(x=>x.rx===id)?"Radiateur "+D.rooms.find(x=>x.rx===id).name:""),count:c,rssi:r,foff:12.1,cmds,room,set,mode,power,ms:ms-ago*1000});
   const devices=[dev("F11A6571","F14F8B6C",14,-56,["df","01"],20.8,21,8,100,40),dev("F14F8B6C","F11A6571",3,-62,["45"],20.4,21,8,0,300),dev("F12207B4","F14F9C21",9,-79,["df","01"],15.2,7,2,0,95),dev("F14F9C21","F12207B4",2,-74,["45"],19.1,17,3,0,1200)];
-  const room=r=>{const d=devices.find(x=>x.id===r.rx);return Object.assign({},r,{temp:d?d.room:null,set:d?d.set:null,mode:d?d.mode:null,power:d?d.power:null,ms:d?d.ms:null,rssi:d?d.rssi:null})};
-  return Promise.resolve({now:ms,version:"0.2.0",title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
+  const room=r=>{const d=devices.find(x=>x.id===r.rx);return Object.assign({},r,{temp:d?d.room:null,set:d?d.set:null,mode:d?d.mode:null,power:d?d.power:null,ms:d?d.ms:null,rssi:d?d.rssi:null,silent:!d&&!!r.rx,cold:!!d&&d.room<(D.cold||5)})};
+  return Promise.resolve({now:ms,version:"0.2.0",title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
     devices,rooms:D.rooms.map(room),names:D.names,module:{name:"ecoute-radiateurs",uptime:108000,heap:118000,wifi:{ssid:"Maison",rssi:-58,ip:"192.168.1.43"},mac:"A0:B7:65:12:34:56",ha:false}})}
 // ---------- start
 const q=new URLSearchParams(location.search);

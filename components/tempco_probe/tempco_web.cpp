@@ -27,6 +27,11 @@ void TempcoWeb::setup() {
 #ifdef ESPHOME_PROJECT_VERSION
   this->probe_->set_version(ESPHOME_PROJECT_VERSION);
 #endif
+  // Password set in the app: protects the app, its API and /update (firmware).
+  if (this->probe_->auth_set()) {
+    this->base_->set_auth_username(this->probe_->auth_user());
+    this->base_->set_auth_password(this->probe_->auth_pass());
+  }
   this->base_->init();
   this->base_->add_handler(this);
 }
@@ -200,9 +205,48 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
     int m = atoi(request->arg("releve").c_str());
     this->defer([p, m]() { p->set_sample_interval((uint16_t) m); });
   }
+  if (request->hasArg("mdp")) {
+    std::string pw = request->arg("mdp");
+    if (pw.size() < 8 || pw.size() > 32) {
+      err = "mot de passe de 8 à 32 caractères";
+    } else {
+      auto *base = this->base_;
+      this->defer([p, pw, base]() {
+        if (p->set_web_password(pw)) {
+          base->set_auth_username(p->auth_user());
+          base->set_auth_password(p->auth_pass());
+        }
+      });
+    }
+  }
+  if (request->hasArg("seuil")) {
+    float c = strtof(request->arg("seuil").c_str(), nullptr);
+    this->defer([p, c]() { p->set_cold_threshold(c); });
+  }
+  if (request->hasArg("mq_host")) {
+    std::string host = request->arg("mq_host"), user = request->arg("mq_user"), pass = request->arg("mq_pass");
+    int port = atoi(request->arg("mq_port").c_str());
+    bool on = request->arg("mq_on") == "1", keep = request->arg("mq_keep") == "1";
+    if (port <= 0 || port > 65535)
+      err = "port invalide";
+    else if (on && host.empty())
+      err = "adresse du serveur manquante";
+    else if (host.size() > 63 || user.size() > 32 || pass.size() > 64)
+      err = "adresse, utilisateur ou mot de passe trop long";
+    else
+      this->defer([this, p, on, host, port, user, pass, keep]() {
+        if (p->save_mqtt(on, host, (uint16_t) port, user, pass, keep)) {
+          ESP_LOGW(TAG, "réglages MQTT changés : redémarrage");
+          this->set_timeout(1000, []() { App.safe_reboot(); });
+        }
+      });
+  }
   if (request->hasArg("redemarrer")) {
     ESP_LOGW(TAG, "redémarrage demandé depuis l'application");
-    this->defer([this]() { this->set_timeout(800, []() { App.safe_reboot(); }); });
+    this->defer([this, p]() {
+      p->save_history_now();
+      this->set_timeout(800, []() { App.safe_reboot(); });
+    });
   }
   if (err.empty())
     this->send_json_(request, "{\"ok\":true}");

@@ -99,6 +99,37 @@ int main() {
   auto rest = h.query(-1, 0);
   CHECK(rest.size() == 3 && rest[0].room == 0 && rest[0].set == 170, "drop room shifts: %u", (unsigned) rest.size());
 
+  // History in flash
+  History h2(4);
+  h2.add(Sample{29000000, 0, 3, 64, 205, -32000});
+  h2.add(Sample{29000010, 1, 8, 0xff, NO_TEMP, 170});
+  std::vector<uint8_t> blob = h2.serialize();
+  CHECK(blob.size() == 6 + 2 * 12, "blob size %u", (unsigned) blob.size());
+  History h3(4);
+  CHECK(h3.load(blob.data(), blob.size()), "load");
+  auto back = h3.query(-1, 0);
+  CHECK(back.size() == 2 && back[0].minute == 29000000 && back[0].power == 64 && back[0].temp == 205 &&
+            back[0].set == -32000 && back[1].temp == NO_TEMP && back[1].mode == 8,
+        "round trip");
+  History small(1);
+  CHECK(small.load(blob.data(), blob.size()) && small.size() == 1 && small.query(-1, 0)[0].room == 1, "keeps newest");
+  blob[2] = 9;
+  CHECK(!h3.load(blob.data(), blob.size()), "bad version refused");
+  CHECK(!h3.load(blob.data(), 5), "short refused");
+
+  // Alerts
+  const uint32_t M = 60000;
+  RoomAlert a = room_alert(true, true, 5 * M, true, 4.5f, 5.0f, 100 * M, 30 * M);
+  CHECK(!a.silent && a.cold, "cold");
+  a = room_alert(true, true, 31 * M, true, 4.5f, 5.0f, 100 * M, 30 * M);
+  CHECK(a.silent && !a.cold, "silent, stale temperature not cold");
+  a = room_alert(true, false, 0, false, 0, 5.0f, 10 * M, 30 * M);
+  CHECK(!a.silent && !a.cold, "never heard, just booted");
+  a = room_alert(true, false, 0, false, 0, 5.0f, 31 * M, 30 * M);
+  CHECK(a.silent, "never heard after 30 min");
+  a = room_alert(false, false, 0, false, 0, 5.0f, 99 * M, 30 * M);
+  CHECK(!a.silent && !a.cold, "no radiator configured");
+
   printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

@@ -5,8 +5,16 @@
 #include <cstring>
 
 #include "esphome/core/hal.h"
+#include "esphome/core/application.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+
+#ifdef USE_MQTT
+#include "esphome/components/mqtt/mqtt_client.h"
+#endif
+#ifdef USE_ESP32
+#include <nvs.h>
+#endif
 
 namespace esphome {
 namespace tempco_probe {
@@ -24,6 +32,11 @@ static const uint32_t SUMMARY_LOG_MS = 300000;
 // after it (docs/PROTOCOL.md, Pairing).
 static const uint32_t PAIRING_MS = 120000;
 static const uint32_t ACCEPT_DELAY_MS = 530;
+// History saved in flash at most this often (and on shutdown).
+static const uint32_t HIST_SAVE_MS = 1800000;
+// A radiator not heard for this long is "silent" (they report every 2.5-4 min).
+static const uint32_t SILENT_MS = 1800000;
+static const uint32_t MQTT_STATE_MS = 60000;
 
 // ---------------------------------------------------------------------------
 // Entities
@@ -122,6 +135,29 @@ void TempcoProbe::setup() {
     this->settings_ = Settings{};
     copy_name(this->settings_.title, "Chauffage maison");
   }
+  this->auth_pref_ = global_preferences->make_preference<Auth>(fnv1_hash("tempco_auth"), true);
+  this->mqtt_pref_ = global_preferences->make_preference<MqttCfg>(fnv1_hash("tempco_mqtt"), true);
+  if (!this->auth_pref_.load(&this->auth_))
+    this->auth_ = Auth{};
+  this->auth_.pass[sizeof(this->auth_.pass) - 1] = 0;
+  if (!this->mqtt_pref_.load(&this->mqtt_))
+    this->mqtt_ = MqttCfg{};
+  this->mqtt_.host[sizeof(this->mqtt_.host) - 1] = 0;
+  this->mqtt_.user[sizeof(this->mqtt_.user) - 1] = 0;
+  this->mqtt_.pass[sizeof(this->mqtt_.pass) - 1] = 0;
+#ifdef USE_MQTT
+  if (mqtt::global_mqtt_client != nullptr && this->mqtt_.enabled && this->mqtt_.host[0] != 0) {
+    auto *m = mqtt::global_mqtt_client;
+    m->set_broker_address(this->mqtt_.host);
+    m->set_broker_port(this->mqtt_.port);
+    m->set_username(this->mqtt_.user);
+    m->set_password(this->mqtt_.pass);
+    // After Wi-Fi: the client was set up with enable_on_boot false.
+    this->set_timeout(3000, []() { mqtt::global_mqtt_client->enable(); });
+    ESP_LOGI(TAG, "MQTT : %s:%u (TLS), utilisateur « %s »", this->mqtt_.host, this->mqtt_.port, this->mqtt_.user);
+  }
+#endif
+  this->load_history_();
   if (!(this->settings_.corr_hz > -200e3f && this->settings_.corr_hz < 200e3f)) {
     this->settings_.corr_hz = 0;
     this->settings_.corr_ready = false;
@@ -148,6 +184,9 @@ void TempcoProbe::setup() {
     this->test_tick_();
     this->sample_tick_();
     this->pairing_tick_();
+    this->mqtt_tick_();
+    if (this->hist_dirty_ && millis() - this->last_hist_save_ms_ >= HIST_SAVE_MS)
+      this->save_history_now();
     uint32_t now = millis();
     if (this->counts_dirty_ && now - this->last_publish_ms_ >= PUBLISH_MS) {
       this->last_publish_ms_ = now;
@@ -452,6 +491,7 @@ bool TempcoProbe::save_room(int index, const std::string &name, uint16_t watts, 
   if (!set_room(this->rooms_, index, name, watts, rx, tx))
     return false;
   this->save_rooms_();
+  this->mqtt_was_connected_ = false;
   return true;
 }
 
@@ -460,7 +500,9 @@ bool TempcoProbe::delete_room(size_t index) {
   if (!remove_room(this->rooms_, index))
     return false;
   this->history_.drop_room((uint8_t) index);
+  this->hist_dirty_ = true;
   this->save_rooms_();
+  this->mqtt_was_connected_ = false;  // publish the discovery again
   return true;
 }
 
@@ -490,6 +532,9 @@ void TempcoProbe::sample_tick_() {
     return;
   if (this->last_sample_ms_ == 0 && now < 60000)
     return;  // the first one a minute after boot
+  uint32_t emin = this->epoch_min_();
+  if (emin == 0)
+    return;  // no clock yet (NTP): the samples are dated
   this->last_sample_ms_ = now;
   std::lock_guard<std::recursive_mutex> lock(this->mu_);
   const auto &devs = this->registry_.devices();
@@ -498,7 +543,7 @@ void TempcoProbe::sample_tick_() {
   for (size_t i = 0; i < this->rooms_.n; i++) {
     const RoomCfg &r = this->rooms_.rooms[i];
     Sample s;
-    s.minute = now / 60000;
+    s.minute = emin;
     s.room = (uint8_t) i;
     auto rx = devs.find(r.rx_id);
     if (rx != devs.end() && now - rx->second.last_ms < fresh) {
@@ -517,8 +562,10 @@ void TempcoProbe::sample_tick_() {
       s.set = (int16_t) lroundf(tx->second.setpoint_c * 10);
       s.mode = tx->second.mode;
     }
-    if (s.temp != NO_TEMP || s.set != NO_TEMP || s.power != 0xff)
+    if (s.temp != NO_TEMP || s.set != NO_TEMP || s.power != 0xff) {
       this->history_.add(s);
+      this->hist_dirty_ = true;
+    }
   }
 }
 
@@ -543,6 +590,17 @@ std::string TempcoProbe::json_state() {
   j += ",\"result\":" + json_str(this->result_);
   j += ",\"testing\":" + std::string(this->test_ != TEST_NONE ? "true" : "false");
   j += ",\"ctrl\":" + json_str(id_text(this->ctrl_id_));
+  j += ",\"time_ok\":" + std::string(this->epoch_min_() ? "true" : "false");
+  j += ",\"auth\":" + std::string(this->auth_set() ? "true" : "false");
+  j += ",\"cold\":" + json_num1(this->settings_.cold_c10 / 10.0f);
+  bool mq_conn = false;
+#ifdef USE_MQTT
+  mq_conn = mqtt::global_mqtt_client != nullptr && mqtt::global_mqtt_client->is_connected();
+#endif
+  j += ",\"mqtt\":{\"enabled\":" + std::string(this->mqtt_.enabled ? "true" : "false") +
+       ",\"host\":" + json_str(this->mqtt_.host) + ",\"port\":" + std::to_string(this->mqtt_.port) +
+       ",\"user\":" + json_str(this->mqtt_.user) + ",\"has_pass\":" + (this->mqtt_.pass[0] ? "true" : "false") +
+       ",\"connected\":" + (mq_conn ? "true" : "false") + "}";
   j += ",\"pairing\":" + std::to_string((int) this->pair_);
   j += ",\"pair_left\":" +
        std::to_string(this->pair_ == PAIR_BEACON ? (int32_t) (this->pair_until_ms_ - now) / 1000 : 0);
@@ -600,7 +658,10 @@ std::string TempcoProbe::json_state() {
     j += ",\"mode\":" + (set_src ? std::to_string(set_src->mode) : std::string("null"));
     j += ",\"power\":" + (has_rx && rx->second.has_power ? std::to_string(rx->second.power) : std::string("null"));
     j += ",\"ms\":" + (has_rx ? std::to_string(rx->second.last_ms) : std::string("null"));
-    j += ",\"rssi\":" + (has_rx ? json_num1(rx->second.rssi) : std::string("null")) + "}";
+    j += ",\"rssi\":" + (has_rx ? json_num1(rx->second.rssi) : std::string("null"));
+    RoomAlert al = this->alert_of_(i, now);
+    j += std::string(",\"silent\":") + (al.silent ? "true" : "false") + ",\"cold\":" + (al.cold ? "true" : "false") +
+         "}";
   }
   j += "],\"names\":{";
   for (size_t i = 0; i < this->names_.n; i++)
@@ -631,9 +692,10 @@ std::string TempcoProbe::json_frames(uint32_t after) {
 
 std::string TempcoProbe::json_history(int room, uint32_t hours) {
   std::lock_guard<std::recursive_mutex> lock(this->mu_);
-  uint32_t now_min = millis() / 60000;
+  uint32_t now_min = this->epoch_min_();
   uint32_t from = now_min > hours * 60 ? now_min - hours * 60 : 0;
-  std::string j = "{\"now_min\":" + std::to_string(now_min) +
+  std::string j = "{\"time_ok\":" + std::string(now_min ? "true" : "false") +
+                  ",\"now_min\":" + std::to_string(now_min) +
                   ",\"interval\":" + std::to_string(this->settings_.interval_min) + ",\"rooms\":[";
   bool first = true;
   for (size_t i = 0; i < this->rooms_.n; i++) {
@@ -753,6 +815,189 @@ void TempcoProbe::retune_() {
   this->radio_->set_idle();
   this->radio_->set_frequency(p.freq_hz + this->settings_.corr_hz);
   this->radio_->begin_rx();
+}
+
+// ---------------------------------------------------------------------------
+// Clock, history in flash, alerts, security, Home Assistant (MQTT)
+
+uint32_t TempcoProbe::epoch_min_() {
+  if (this->time_ == nullptr)
+    return 0;
+  ESPTime t = this->time_->utcnow();
+  return t.is_valid() ? (uint32_t) (t.timestamp / 60) : 0;
+}
+
+void TempcoProbe::on_shutdown() {
+  if (this->hist_dirty_)
+    this->save_history_now();
+}
+
+void TempcoProbe::load_history_() {
+#ifdef USE_ESP32
+  nvs_handle_t h;
+  if (nvs_open("tempco", NVS_READONLY, &h) != ESP_OK)
+    return;
+  size_t len = 0;
+  if (nvs_get_blob(h, "hist", nullptr, &len) == ESP_OK && len > 0) {
+    std::vector<uint8_t> buf(len);
+    if (nvs_get_blob(h, "hist", buf.data(), &len) == ESP_OK && this->history_.load(buf.data(), len))
+      ESP_LOGI(TAG, "historique rechargé : %u relevés", (unsigned) this->history_.size());
+  }
+  nvs_close(h);
+#endif
+}
+
+void TempcoProbe::save_history_now() {
+  this->last_hist_save_ms_ = millis();
+#ifdef USE_ESP32
+  std::vector<uint8_t> blob;
+  {
+    std::lock_guard<std::recursive_mutex> lock(this->mu_);
+    blob = this->history_.serialize();
+    this->hist_dirty_ = false;
+  }
+  nvs_handle_t h;
+  esp_err_t err = nvs_open("tempco", NVS_READWRITE, &h);
+  if (err == ESP_OK) {
+    err = nvs_set_blob(h, "hist", blob.data(), blob.size());
+    if (err == ESP_OK)
+      err = nvs_commit(h);
+    nvs_close(h);
+  }
+  if (err != ESP_OK)
+    ESP_LOGW(TAG, "historique non sauvegardé (erreur %d)", (int) err);
+  else
+    ESP_LOGD(TAG, "historique sauvegardé : %u octets", (unsigned) blob.size());
+#endif
+}
+
+RoomAlert TempcoProbe::alert_of_(size_t i, uint32_t now) {
+  const RoomCfg &r = this->rooms_.rooms[i];
+  const auto &devs = this->registry_.devices();
+  auto rx = devs.find(r.rx_id);
+  bool heard = r.rx_id != 0 && rx != devs.end();
+  return room_alert(r.rx_id != 0, heard, heard ? now - rx->second.last_ms : 0, heard && rx->second.has_room,
+                    heard ? rx->second.room_c : 0, this->settings_.cold_c10 / 10.0f, now, SILENT_MS);
+}
+
+void TempcoProbe::set_cold_threshold(float c) {
+  if (!(c >= 0 && c <= 20))
+    return;
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  this->settings_.cold_c10 = (int16_t) lroundf(c * 10);
+  this->save_settings_();
+}
+
+bool TempcoProbe::set_web_password(const std::string &pass) {
+  if (pass.size() < 8 || pass.size() >= sizeof(this->auth_.pass))
+    return false;
+  memset(this->auth_.pass, 0, sizeof(this->auth_.pass));
+  memcpy(this->auth_.pass, pass.data(), pass.size());
+  this->auth_pref_.save(&this->auth_);
+  global_preferences->sync();
+  ESP_LOGI(TAG, "mot de passe de l'application changé");
+  return true;
+}
+
+bool TempcoProbe::save_mqtt(bool enabled, const std::string &host, uint16_t port, const std::string &user,
+                            const std::string &pass, bool keep_pass) {
+  if (host.size() >= sizeof(this->mqtt_.host) || user.size() >= sizeof(this->mqtt_.user) ||
+      pass.size() >= sizeof(this->mqtt_.pass) || port == 0)
+    return false;
+  MqttCfg c = this->mqtt_;
+  c.enabled = enabled && !host.empty();
+  memset(c.host, 0, sizeof(c.host));
+  memcpy(c.host, host.data(), host.size());
+  c.port = port;
+  memset(c.user, 0, sizeof(c.user));
+  memcpy(c.user, user.data(), user.size());
+  if (!keep_pass) {
+    memset(c.pass, 0, sizeof(c.pass));
+    memcpy(c.pass, pass.data(), pass.size());
+  }
+  this->mqtt_ = c;
+  this->mqtt_pref_.save(&this->mqtt_);
+  global_preferences->sync();
+  return true;
+}
+
+// Home Assistant discovery, one device "the module" with, per room, its
+// temperature, setpoint, heating and two alerts. States in <prefix>/piece/<i>.
+void TempcoProbe::mqtt_tick_() {
+#ifdef USE_MQTT
+  auto *m = mqtt::global_mqtt_client;
+  if (m == nullptr)
+    return;
+  bool conn = m->is_connected();
+  uint32_t now = millis();
+  if (!conn) {
+    this->mqtt_was_connected_ = false;
+    return;
+  }
+  const std::string &prefix = m->get_topic_prefix();
+  std::string node = App.get_name().c_str();
+  bool send_states = now - this->last_mqtt_state_ms_ >= MQTT_STATE_MS;
+  if (!this->mqtt_was_connected_) {
+    this->mqtt_was_connected_ = true;
+    send_states = true;
+    const std::string &disc = m->get_discovery_info().prefix;
+    if (!disc.empty()) {
+      std::lock_guard<std::recursive_mutex> lock(this->mu_);
+      std::string dev =
+          "{\"ids\":[" + json_str(node) +
+          "],\"name\":" + json_str(std::string(this->settings_.title, strnlen(this->settings_.title, 32))) +
+          ",\"mf\":\"fquillerier\",\"mdl\":\"Écoute radiateurs (ESP32 + CC1101)\",\"sw\":" + json_str(this->version_) +
+          "}";
+      struct Ent {
+        const char *comp, *key, *label, *extra;
+      };
+      static const Ent ENTS[] = {
+          {"sensor", "temp", "température",
+           ",\"unit_of_meas\":\"°C\",\"dev_cla\":\"temperature\",\"stat_cla\":\"measurement\""},
+          {"sensor", "set", "consigne", ",\"unit_of_meas\":\"°C\",\"dev_cla\":\"temperature\""},
+          {"sensor", "power", "chauffe",
+           ",\"unit_of_meas\":\"%\",\"stat_cla\":\"measurement\",\"ic\":\"mdi:radiator\""},
+          {"binary_sensor", "silent", "radiateur muet", ",\"dev_cla\":\"problem\",\"pl_on\":\"ON\",\"pl_off\":\"OFF\""},
+          {"binary_sensor", "cold", "température basse", ",\"dev_cla\":\"cold\",\"pl_on\":\"ON\",\"pl_off\":\"OFF\""},
+      };
+      for (size_t i = 0; i < MAX_ROOMS; i++) {
+        for (const Ent &e : ENTS) {
+          std::string uid = node + "_p" + std::to_string(i) + "_" + e.key;
+          std::string topic = disc + "/" + e.comp + "/" + node + "/p" + std::to_string(i) + "_" + e.key + "/config";
+          if (i >= this->rooms_.n) {
+            m->publish(topic, std::string(""), 0, true);  // removes a room that no longer exists
+            continue;
+          }
+          std::string room(this->rooms_.rooms[i].name, strnlen(this->rooms_.rooms[i].name, NAME_LEN));
+          std::string cfg = "{\"name\":" + json_str(room + " " + e.label) + ",\"uniq_id\":" + json_str(uid) +
+                            ",\"stat_t\":" + json_str(prefix + "/piece/" + std::to_string(i)) +
+                            ",\"val_tpl\":\"{{ value_json." + e.key +
+                            " }}\",\"avty_t\":" + json_str(prefix + "/status") + e.extra + ",\"dev\":" + dev + "}";
+          m->publish(topic, cfg, 0, true);
+        }
+      }
+      ESP_LOGI(TAG, "Home Assistant : découverte publiée pour %u pièces", (unsigned) this->rooms_.n);
+    }
+  }
+  if (!send_states)
+    return;
+  this->last_mqtt_state_ms_ = now;
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  const auto &devs = this->registry_.devices();
+  for (size_t i = 0; i < this->rooms_.n; i++) {
+    const RoomCfg &r = this->rooms_.rooms[i];
+    auto rx = devs.find(r.rx_id);
+    bool fresh = rx != devs.end() && now - rx->second.last_ms < SILENT_MS;
+    const Registry::Dev *d = fresh ? &rx->second : nullptr;
+    RoomAlert al = this->alert_of_(i, now);
+    std::string st = "{\"temp\":" + num_or_null(d && d->has_room, d ? d->room_c : 0) +
+                     ",\"set\":" + num_or_null(d && d->has_setpoint, d ? d->setpoint_c : 0) +
+                     ",\"power\":" + (d && d->has_power ? std::to_string(d->power) : std::string("null")) +
+                     ",\"silent\":\"" + (al.silent ? "ON" : "OFF") + "\",\"cold\":\"" + (al.cold ? "ON" : "OFF") +
+                     "\"}";
+    m->publish(prefix + "/piece/" + std::to_string(i), st, 0, true);
+  }
+#endif
 }
 
 }  // namespace tempco_probe

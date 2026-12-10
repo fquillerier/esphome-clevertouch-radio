@@ -167,6 +167,60 @@ void History::drop_room(uint8_t room) {
   }
 }
 
+std::vector<uint8_t> History::serialize() const {
+  std::vector<Sample> all = this->query(-1, 0);
+  std::vector<uint8_t> out;
+  out.reserve(6 + all.size() * 12);
+  out.insert(out.end(), {'T', 'H', 1, 0, (uint8_t) (all.size() & 0xff), (uint8_t) (all.size() >> 8)});
+  for (const Sample &s : all) {
+    for (int sh = 0; sh < 32; sh += 8)
+      out.push_back((uint8_t) (s.minute >> sh));
+    out.push_back(s.room);
+    out.push_back(s.mode);
+    out.push_back(s.power);
+    out.push_back(0);
+    out.push_back((uint8_t) (s.temp & 0xff));
+    out.push_back((uint8_t) ((uint16_t) s.temp >> 8));
+    out.push_back((uint8_t) (s.set & 0xff));
+    out.push_back((uint8_t) ((uint16_t) s.set >> 8));
+  }
+  return out;
+}
+
+bool History::load(const uint8_t *data, size_t len) {
+  if (len < 6 || data[0] != 'T' || data[1] != 'H' || data[2] != 1)
+    return false;
+  size_t n = data[4] | data[5] << 8;
+  if (len != 6 + n * 12)
+    return false;
+  this->head_ = 0;
+  this->count_ = 0;
+  // Keep the newest if the ring got smaller.
+  size_t skip = n > this->buf_.size() ? n - this->buf_.size() : 0;
+  for (size_t k = skip; k < n; k++) {
+    const uint8_t *b = data + 6 + k * 12;
+    Sample s;
+    s.minute = (uint32_t) b[0] | (uint32_t) b[1] << 8 | (uint32_t) b[2] << 16 | (uint32_t) b[3] << 24;
+    s.room = b[4];
+    s.mode = b[5];
+    s.power = b[6];
+    s.temp = (int16_t) (b[8] | b[9] << 8);
+    s.set = (int16_t) (b[10] | b[11] << 8);
+    this->add(s);
+  }
+  return true;
+}
+
+RoomAlert room_alert(bool configured, bool heard, uint32_t age_ms, bool has_temp, float temp_c, float cold_c,
+                     uint32_t uptime_ms, uint32_t silent_ms) {
+  RoomAlert a;
+  if (!configured)
+    return a;
+  a.silent = heard ? age_ms > silent_ms : uptime_ms > silent_ms;
+  a.cold = heard && !a.silent && has_temp && temp_c < cold_c;
+  return a;
+}
+
 Stats room_stats(const std::vector<Sample> &samples, uint16_t interval_min, uint16_t watts) {
   Stats st;
   size_t n_power = 0, n_on = 0;

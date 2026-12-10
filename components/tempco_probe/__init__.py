@@ -8,10 +8,11 @@ import gzip
 from pathlib import Path
 
 import esphome.codegen as cg
-from esphome.components import button, cc1101, select, sensor, switch, text, text_sensor, web_server_base
+from esphome.components import button, cc1101, select, sensor, switch, text, text_sensor, time, web_server_base
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ID,
+    CONF_INTERNAL,
     CONF_NAME,
     ENTITY_CATEGORY_CONFIG,
     ENTITY_CATEGORY_DIAGNOSTIC,
@@ -25,6 +26,7 @@ AUTO_LOAD = ["button", "select", "sensor", "switch", "text", "text_sensor", "web
 CONF_CC1101_ID = "cc1101_id"
 CONF_WEB_SERVER_BASE_ID = "web_server_base_id"
 CONF_WEB_ID = "web_id"
+CONF_TIME_ID = "time_id"
 APP_FILE = Path(__file__).parent / "app.html"
 
 ns = cg.esphome_ns.namespace("tempco_probe")
@@ -54,8 +56,13 @@ BUTTONS = {
 }
 
 
-def _named(name):
-    return {CONF_NAME: name}
+def _named(name, internal=False):
+    # The tests and radio settings are in the app; only the counters go to
+    # Home Assistant (MQTT), unless the YAML says otherwise.
+    d = {CONF_NAME: name}
+    if internal:
+        d[CONF_INTERNAL] = True
+    return d
 
 
 CONFIG_SCHEMA = cv.All(
@@ -66,13 +73,14 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(CONF_CC1101_ID): cv.use_id(cc1101.CC1101Component),
             cv.GenerateID(CONF_WEB_ID): cv.declare_id(TempcoWeb),
             cv.GenerateID(CONF_WEB_SERVER_BASE_ID): cv.use_id(web_server_base.WebServerBase),
+            cv.Optional(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
             cv.Optional("devices", default=_named("Appareils entendus")): text_sensor.text_sensor_schema(
                 icon="mdi:radiator"
             ),
-            cv.Optional("last_frame", default=_named("Dernière trame")): text_sensor.text_sensor_schema(
+            cv.Optional("last_frame", default=_named("Dernière trame", internal=True)): text_sensor.text_sensor_schema(
                 icon="mdi:message-text"
             ),
-            cv.Optional("test_result", default=_named("Résultat du test")): text_sensor.text_sensor_schema(
+            cv.Optional("test_result", default=_named("Résultat du test", internal=True)): text_sensor.text_sensor_schema(
                 icon="mdi:clipboard-check"
             ),
             cv.Optional("valid_frames", default=_named("Trames reconnues")): sensor.sensor_schema(
@@ -87,23 +95,23 @@ CONFIG_SCHEMA = cv.All(
                 state_class=STATE_CLASS_TOTAL_INCREASING,
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
             ),
-            cv.Optional("radio_preset", default=_named("Réglage radio")): select.select_schema(
+            cv.Optional("radio_preset", default=_named("Réglage radio", internal=True)): select.select_schema(
                 ProbeSelect, icon="mdi:tune", entity_category=ENTITY_CATEGORY_CONFIG
             ),
-            cv.Optional("radio_crc", default=_named("Filtre CRC radio")): switch.switch_schema(
+            cv.Optional("radio_crc", default=_named("Filtre CRC radio", internal=True)): switch.switch_schema(
                 ProbeCrcSwitch, icon="mdi:filter", entity_category=ENTITY_CATEGORY_CONFIG
             ),
-            cv.Optional("allow_transmit", default=_named("Autoriser l'émission")): switch.switch_schema(
+            cv.Optional("allow_transmit", default=_named("Autoriser l'émission", internal=True)): switch.switch_schema(
                 ProbeTxSwitch, icon="mdi:radio-tower"
             ),
-            cv.Optional("emitter_id", default=_named("ID émetteur (télécommande)")): text.text_schema(
+            cv.Optional("emitter_id", default=_named("ID émetteur (télécommande)", internal=True)): text.text_schema(
                 ProbeIdText, mode="TEXT", icon="mdi:remote"
             ),
-            cv.Optional("target_id", default=_named("ID récepteur (radiateur)")): text.text_schema(
+            cv.Optional("target_id", default=_named("ID récepteur (radiateur)", internal=True)): text.text_schema(
                 ProbeIdText, mode="TEXT", icon="mdi:radiator"
             ),
             **{
-                cv.Optional(key, default=_named(name)): button.button_schema(ProbeButton, icon=icon)
+                cv.Optional(key, default=_named(name, internal=True)): button.button_schema(ProbeButton, icon=icon)
                 for key, (name, _, icon) in BUTTONS.items()
             },
         }
@@ -153,3 +161,7 @@ async def to_code(config):
     await cg.register_component(web, {})
     cg.add(web.set_probe(probe))
     cg.add(web.set_app(cg.RawExpression("TEMPCO_APP_GZ"), len(gz)))
+    # Password chosen in the app, applied by TempcoWeb at runtime.
+    cg.add_define("USE_WEBSERVER_AUTH")
+    if CONF_TIME_ID in config:
+        cg.add(probe.set_time(await cg.get_variable(config[CONF_TIME_ID])))

@@ -13,9 +13,9 @@ Firmware pour ESP32 + CC1101, avec sa propre application web :
 Le **pilotage** (modes, consignes, programmes) n'est pas encore actif : il
 viendra une fois la liaison radio validée avec les essais ci-dessous. Les
 températures, consignes et puissances affichées viennent de ce que les
-radiateurs et les télécommandes émettent. **L'historique est en mémoire vive** :
-il repart de zéro à chaque redémarrage du module (les pièces, les noms et les
-réglages, eux, sont gardés).
+radiateurs et les télécommandes émettent. L'historique est daté par l'heure
+Internet (NTP) et gardé en mémoire flash : sauvegarde toutes les 30 min et
+avant un redémarrage (au pire 30 min perdues sur une coupure de courant).
 
 Le Dépannage sert à répondre à deux questions avant d'écrire le pilotage :
 
@@ -71,6 +71,47 @@ mètres d'un radiateur et de sa télécommande pour les premiers essais.
 
 Les versions suivantes s'installent depuis **Plus › Mise à jour**, avec
 `ecoute-radiateurs-mise-a-jour.bin`, sans câble.
+
+## Première mise en route : le mot de passe
+
+Le module n'a **aucun mot de passe à l'installation**. Avant tout, dans
+**Plus › Sécurité**, choisissez-en un (8 à 32 caractères). Il protège
+l'application, ses réglages et la mise à jour du firmware ; le navigateur le
+demande une fois, avec l'utilisateur **admin**. Le firmware n'a ni API ESPHome
+ni mise à jour réseau ESPHome : rien d'autre n'écoute sur le réseau.
+
+N'exposez jamais le module directement sur Internet (pas de redirection de
+port) : pour Home Assistant, c'est lui qui se connecte (MQTT ci-dessous).
+
+## Home Assistant par MQTT chiffré (TLS)
+
+Le module se connecte lui-même au serveur MQTT de la résidence principale :
+rien à ouvrir dans la box de la résidence secondaire.
+
+Côté résidence principale :
+
+1. Un serveur MQTT joignable depuis Internet **en TLS** (port 8883), par
+   exemple le module complémentaire Mosquitto de Home Assistant, avec un
+   **certificat d'une autorité reconnue** (Let's Encrypt) pour un nom de
+   domaine à vous (DuckDNS ou autre). Le module vérifie le certificat avec les
+   autorités publiques : un certificat auto-signé est refusé.
+2. Un utilisateur MQTT dédié au module.
+3. L'intégration MQTT de Home Assistant, avec la découverte activée (par
+   défaut).
+
+Côté module, **Plus › Home Assistant** : activer, adresse, port, utilisateur,
+mot de passe, puis « Enregistrer et redémarrer ». Home Assistant reçoit alors
+un appareil « Chauffage maison » avec, pour chaque pièce : température,
+consigne, chauffe (%), « radiateur muet » et « température basse ». Si le
+module se coupe, ses entités passent « indisponible » (message de dernière
+volonté MQTT) : c'est l'alerte « module hors ligne ». Une automatisation Home
+Assistant peut vous notifier sur chacune.
+
+## Alertes
+
+**Plus › Alertes** : seuil de température basse (5 °C par défaut). « Radiateur
+muet » : aucune nouvelle d'un radiateur depuis 30 min (ils émettent toutes les
+2,5 à 4 min). Les alertes s'affichent sur l'Accueil et dans Home Assistant.
 
 ## Les essais (Plus › Dépannage)
 

@@ -23,6 +23,7 @@
 #include "esphome/components/switch/switch.h"
 #include "esphome/components/text/text.h"
 #include "esphome/components/text_sensor/text_sensor.h"
+#include "esphome/components/time/real_time_clock.h"
 
 #include "tempco_frames.h"
 #include "tempco_home.h"
@@ -107,7 +108,9 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
 
   void setup() override;
   void dump_config() override;
+  void on_shutdown() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
+  void set_time(time::RealTimeClock *t) { this->time_ = t; }
   void on_packet(const std::vector<uint8_t> &packet, float freq_offset, float rssi, uint8_t lqi) override;
 
   static const std::vector<Preset> &presets();
@@ -140,6 +143,16 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint32_t controller_id() const { return this->ctrl_id_; }
   void set_version(const char *v) { this->version_ = v; }
 
+  // Security and Home Assistant (MQTT), saved on the module.
+  bool auth_set() const { return this->auth_.pass[0] != 0; }
+  const char *auth_user() const { return "admin"; }
+  const char *auth_pass() const { return this->auth_.pass; }
+  bool set_web_password(const std::string &pass);
+  bool save_mqtt(bool enabled, const std::string &host, uint16_t port, const std::string &user, const std::string &pass,
+                 bool keep_pass);
+  void set_cold_threshold(float c);
+  void save_history_now();
+
  protected:
   enum TestKind : uint8_t { TEST_NONE = 0, TEST_POLL = 1, TEST_REPLAY = 2 };
 
@@ -151,6 +164,10 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void publish_counts_();
   void sample_tick_();
   void pairing_tick_();
+  void mqtt_tick_();
+  void load_history_();
+  uint32_t epoch_min_();
+  RoomAlert alert_of_(size_t i, uint32_t now);
   void calibrate_(float foff_hz, bool quick);
   void retune_();
   void save_rooms_();
@@ -163,6 +180,17 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
     uint16_t interval_min{10};
     float corr_hz{0};  // frequency correction of this CC1101
     bool corr_ready{false};
+    int16_t cold_c10{50};  // "too cold" alert below this (0.1 C)
+  };
+  struct Auth {
+    char pass[33]{};
+  };
+  struct MqttCfg {
+    uint8_t enabled{0};
+    char host[64]{};
+    uint16_t port{8883};
+    char user[33]{};
+    char pass[65]{};
   };
   enum PairState : uint8_t { PAIR_NONE = 0, PAIR_BEACON = 1, PAIR_JOINED = 2 };
 
@@ -200,6 +228,15 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   ESPPreferenceObject rooms_pref_;
   ESPPreferenceObject names_pref_;
   ESPPreferenceObject settings_pref_;
+  Auth auth_;
+  MqttCfg mqtt_;
+  ESPPreferenceObject auth_pref_;
+  ESPPreferenceObject mqtt_pref_;
+  time::RealTimeClock *time_{nullptr};
+  bool hist_dirty_{false};
+  uint32_t last_hist_save_ms_{0};
+  bool mqtt_was_connected_{false};
+  uint32_t last_mqtt_state_ms_{0};
   uint32_t last_sample_ms_{0};
   std::string result_;
   std::string emitter_;
