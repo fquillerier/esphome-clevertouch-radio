@@ -969,10 +969,15 @@ void TempcoProbe::mqtt_tick_() {
             continue;
           }
           std::string room(this->rooms_.rooms[i].name, strnlen(this->rooms_.rooms[i].name, NAME_LEN));
-          std::string cfg = "{\"name\":" + json_str(room + " " + e.label) + ",\"uniq_id\":" + json_str(uid) +
-                            ",\"stat_t\":" + json_str(prefix + "/piece/" + std::to_string(i)) +
-                            ",\"val_tpl\":\"{{ value_json." + e.key +
-                            " }}\",\"avty_t\":" + json_str(prefix + "/status") + e.extra + ",\"dev\":" + dev + "}";
+          std::string cfg =
+              "{\"name\":" + json_str(room + " " + e.label) + ",\"uniq_id\":" + json_str(uid) +
+              ",\"stat_t\":" + json_str(prefix + "/piece/" + std::to_string(i)) + ",\"val_tpl\":\"{{ value_json." +
+              e.key + " }}\",\"avty_t\":" + json_str(prefix + "/status") + e.extra +
+              // The temperature also carries the rest as attributes (mode, power
+              // in W, seconds since the last news), for the Home Assistant card.
+              (strcmp(e.key, "temp") == 0 ? ",\"json_attr_t\":" + json_str(prefix + "/piece/" + std::to_string(i))
+                                          : std::string("")) +
+              ",\"dev\":" + dev + "}";
           m->publish(topic, cfg, 0, true);
         }
       }
@@ -994,7 +999,9 @@ void TempcoProbe::mqtt_tick_() {
                      ",\"set\":" + num_or_null(d && d->has_setpoint, d ? d->setpoint_c : 0) +
                      ",\"power\":" + (d && d->has_power ? std::to_string(d->power) : std::string("null")) +
                      ",\"silent\":\"" + (al.silent ? "ON" : "OFF") + "\",\"cold\":\"" + (al.cold ? "ON" : "OFF") +
-                     "\"}";
+                     "\",\"mode\":" + (d && d->has_setpoint ? std::to_string(d->mode) : std::string("null")) +
+                     ",\"watts\":" + std::to_string(r.watts) + ",\"heard_s\":" +
+                     (rx != devs.end() ? std::to_string((now - rx->second.last_ms) / 1000) : std::string("null")) + "}";
     m->publish(prefix + "/piece/" + std::to_string(i), st, 0, true);
   }
 #endif

@@ -15,12 +15,12 @@ triggers:
       - binary_sensor.chauffage_maison_salon_temperature_basse
       - binary_sensor.chauffage_maison_cuisine_radiateur_muet
       - binary_sensor.chauffage_maison_cuisine_temperature_basse
-      - binary_sensor.chauffage_maison_chambre_1_radiateur_muet
-      - binary_sensor.chauffage_maison_chambre_1_temperature_basse
-      - binary_sensor.chauffage_maison_chambre_2_radiateur_muet
-      - binary_sensor.chauffage_maison_chambre_2_temperature_basse
-      - binary_sensor.chauffage_maison_bureau_radiateur_muet
-      - binary_sensor.chauffage_maison_bureau_temperature_basse
+      - binary_sensor.chauffage_maison_salle_de_bain_radiateur_muet
+      - binary_sensor.chauffage_maison_salle_de_bain_temperature_basse
+      - binary_sensor.chauffage_maison_chambre_verte_radiateur_muet
+      - binary_sensor.chauffage_maison_chambre_verte_temperature_basse
+      - binary_sensor.chauffage_maison_chambre_radiateur_muet
+      - binary_sensor.chauffage_maison_chambre_temperature_basse
     to: "on"
     for:
       minutes: 5
