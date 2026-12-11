@@ -1,0 +1,298 @@
+# Tableau de bord « Chauffage » pour Home Assistant (cartes standard, sans HACS).
+#
+# Les pièces ci-dessous sont des EXEMPLES : remplacez les noms et les
+# identifiants par ceux de vos pièces (voir docs/HOME_ASSISTANT_FR.md).
+# Identifiant d'une pièce « Chambre 1 » de l'appareil « Chauffage maison » :
+#   sensor.chauffage_maison_chambre_1_temperature   (température)
+#   sensor.chauffage_maison_chambre_1_consigne      (consigne)
+#   sensor.chauffage_maison_chambre_1_chauffe       (chauffe, %)
+#   binary_sensor.chauffage_maison_chambre_1_radiateur_muet
+#   binary_sensor.chauffage_maison_chambre_1_temperature_basse
+#
+# Installation : Paramètres › Tableaux de bord › Ajouter un tableau de bord ›
+# « Nouveau tableau de bord à partir de zéro », puis ⋮ › Modifier ›
+# ⋮ › Éditeur de configuration brute : collez ce fichier.
+title: Chauffage
+views:
+  - title: Résidence secondaire
+    path: chauffage
+    icon: mdi:radiator
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Alertes
+            icon: mdi:alert
+          - type: markdown
+            content: >-
+              **Module hors ligne** : plus de nouvelles du module de la
+              résidence secondaire (courant, box ou Internet coupés).
+            visibility:
+              - condition: state
+                entity: sensor.chauffage_maison_salon_temperature
+                state: unavailable
+          - type: tile
+            entity: binary_sensor.chauffage_maison_salon_radiateur_muet
+            name: "Salon — radiateur muet"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_salon_radiateur_muet
+                state: "on"
+          - type: tile
+            entity: binary_sensor.chauffage_maison_salon_temperature_basse
+            name: "Salon — température basse"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_salon_temperature_basse
+                state: "on"
+          - type: tile
+            entity: binary_sensor.chauffage_maison_cuisine_radiateur_muet
+            name: "Cuisine — radiateur muet"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_cuisine_radiateur_muet
+                state: "on"
+          - type: tile
+            entity: binary_sensor.chauffage_maison_cuisine_temperature_basse
+            name: "Cuisine — température basse"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_cuisine_temperature_basse
+                state: "on"
+          - type: tile
+            entity: binary_sensor.chauffage_maison_chambre_1_radiateur_muet
+            name: "Chambre 1 — radiateur muet"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_chambre_1_radiateur_muet
+                state: "on"
+          - type: tile
+            entity: binary_sensor.chauffage_maison_chambre_1_temperature_basse
+            name: "Chambre 1 — température basse"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_chambre_1_temperature_basse
+                state: "on"
+          - type: tile
+            entity: binary_sensor.chauffage_maison_chambre_2_radiateur_muet
+            name: "Chambre 2 — radiateur muet"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_chambre_2_radiateur_muet
+                state: "on"
+          - type: tile
+            entity: binary_sensor.chauffage_maison_chambre_2_temperature_basse
+            name: "Chambre 2 — température basse"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_chambre_2_temperature_basse
+                state: "on"
+          - type: tile
+            entity: binary_sensor.chauffage_maison_bureau_radiateur_muet
+            name: "Bureau — radiateur muet"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_bureau_radiateur_muet
+                state: "on"
+          - type: tile
+            entity: binary_sensor.chauffage_maison_bureau_temperature_basse
+            name: "Bureau — température basse"
+            color: red
+            visibility:
+              - condition: state
+                entity: binary_sensor.chauffage_maison_bureau_temperature_basse
+                state: "on"
+          - type: markdown
+            content: ✅ Aucune alerte.
+            visibility:
+              - condition: and
+                conditions:
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_salon_radiateur_muet
+                    state: "off"
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_salon_temperature_basse
+                    state: "off"
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_cuisine_radiateur_muet
+                    state: "off"
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_cuisine_temperature_basse
+                    state: "off"
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_chambre_1_radiateur_muet
+                    state: "off"
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_chambre_1_temperature_basse
+                    state: "off"
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_chambre_2_radiateur_muet
+                    state: "off"
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_chambre_2_temperature_basse
+                    state: "off"
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_bureau_radiateur_muet
+                    state: "off"
+                  - condition: state
+                    entity: binary_sensor.chauffage_maison_bureau_temperature_basse
+                    state: "off"
+                  - condition: state
+                    entity: sensor.chauffage_maison_salon_temperature
+                    state_not: unavailable
+      - type: grid
+        cards:
+          - type: heading
+            heading: Pièces
+            icon: mdi:home-thermometer
+          - type: tile
+            entity: sensor.chauffage_maison_salon_temperature
+            name: Salon
+            icon: mdi:thermometer
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.chauffage_maison_salon_chauffe
+            name: Chauffe
+            icon: mdi:radiator
+            grid_options:
+              columns: 3
+          - type: tile
+            entity: sensor.chauffage_maison_salon_consigne
+            name: Consigne
+            icon: mdi:target
+            grid_options:
+              columns: 3
+          - type: tile
+            entity: sensor.chauffage_maison_cuisine_temperature
+            name: Cuisine
+            icon: mdi:thermometer
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.chauffage_maison_cuisine_chauffe
+            name: Chauffe
+            icon: mdi:radiator
+            grid_options:
+              columns: 3
+          - type: tile
+            entity: sensor.chauffage_maison_cuisine_consigne
+            name: Consigne
+            icon: mdi:target
+            grid_options:
+              columns: 3
+          - type: tile
+            entity: sensor.chauffage_maison_chambre_1_temperature
+            name: Chambre 1
+            icon: mdi:thermometer
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.chauffage_maison_chambre_1_chauffe
+            name: Chauffe
+            icon: mdi:radiator
+            grid_options:
+              columns: 3
+          - type: tile
+            entity: sensor.chauffage_maison_chambre_1_consigne
+            name: Consigne
+            icon: mdi:target
+            grid_options:
+              columns: 3
+          - type: tile
+            entity: sensor.chauffage_maison_chambre_2_temperature
+            name: Chambre 2
+            icon: mdi:thermometer
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.chauffage_maison_chambre_2_chauffe
+            name: Chauffe
+            icon: mdi:radiator
+            grid_options:
+              columns: 3
+          - type: tile
+            entity: sensor.chauffage_maison_chambre_2_consigne
+            name: Consigne
+            icon: mdi:target
+            grid_options:
+              columns: 3
+          - type: tile
+            entity: sensor.chauffage_maison_bureau_temperature
+            name: Bureau
+            icon: mdi:thermometer
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.chauffage_maison_bureau_chauffe
+            name: Chauffe
+            icon: mdi:radiator
+            grid_options:
+              columns: 3
+          - type: tile
+            entity: sensor.chauffage_maison_bureau_consigne
+            name: Consigne
+            icon: mdi:target
+            grid_options:
+              columns: 3
+      - type: grid
+        cards:
+          - type: heading
+            heading: Historique
+            icon: mdi:chart-line
+          - type: history-graph
+            title: Températures, 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.chauffage_maison_salon_temperature
+                name: Salon
+              - entity: sensor.chauffage_maison_cuisine_temperature
+                name: Cuisine
+              - entity: sensor.chauffage_maison_chambre_1_temperature
+                name: Chambre 1
+              - entity: sensor.chauffage_maison_chambre_2_temperature
+                name: Chambre 2
+              - entity: sensor.chauffage_maison_bureau_temperature
+                name: Bureau
+          - type: statistics-graph
+            title: Températures, 7 jours (moyenne par heure)
+            days_to_show: 7
+            period: hour
+            stat_types: [mean]
+            chart_type: line
+            entities:
+              - entity: sensor.chauffage_maison_salon_temperature
+                name: Salon
+              - entity: sensor.chauffage_maison_cuisine_temperature
+                name: Cuisine
+              - entity: sensor.chauffage_maison_chambre_1_temperature
+                name: Chambre 1
+              - entity: sensor.chauffage_maison_chambre_2_temperature
+                name: Chambre 2
+              - entity: sensor.chauffage_maison_bureau_temperature
+                name: Bureau
+          - type: history-graph
+            title: Chauffe, 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.chauffage_maison_salon_chauffe
+                name: Salon
+              - entity: sensor.chauffage_maison_cuisine_chauffe
+                name: Cuisine
+              - entity: sensor.chauffage_maison_chambre_1_chauffe
+                name: Chambre 1
+              - entity: sensor.chauffage_maison_chambre_2_chauffe
+                name: Chambre 2
+              - entity: sensor.chauffage_maison_bureau_chauffe
+                name: Bureau

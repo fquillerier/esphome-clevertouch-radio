@@ -1,0 +1,65 @@
+# Notifications d'alerte du chauffage de la résidence secondaire.
+#
+# Remplacez les pièces d'exemple par les vôtres, et notify.mobile_app_mon_telephone
+# par le service de notification de votre téléphone (application Home
+# Assistant : Outils de développement › Actions, cherchez « notify. »).
+# Installation : Paramètres › Automatisations › Créer › Créer une automatisation
+# vide › ⋮ › Modifier en YAML : collez ce fichier.
+alias: Chauffage résidence secondaire - alertes
+description: Radiateur muet, température basse ou module hors ligne.
+mode: queued
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.chauffage_maison_salon_radiateur_muet
+      - binary_sensor.chauffage_maison_salon_temperature_basse
+      - binary_sensor.chauffage_maison_cuisine_radiateur_muet
+      - binary_sensor.chauffage_maison_cuisine_temperature_basse
+      - binary_sensor.chauffage_maison_chambre_1_radiateur_muet
+      - binary_sensor.chauffage_maison_chambre_1_temperature_basse
+      - binary_sensor.chauffage_maison_chambre_2_radiateur_muet
+      - binary_sensor.chauffage_maison_chambre_2_temperature_basse
+      - binary_sensor.chauffage_maison_bureau_radiateur_muet
+      - binary_sensor.chauffage_maison_bureau_temperature_basse
+    to: "on"
+    for:
+      minutes: 5
+    id: alerte
+  - trigger: state
+    entity_id: sensor.chauffage_maison_salon_temperature
+    to: unavailable
+    for:
+      minutes: 10
+    id: hors_ligne
+  - trigger: state
+    entity_id: sensor.chauffage_maison_salon_temperature
+    from: unavailable
+    id: retour
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: alerte
+        sequence:
+          - action: notify.mobile_app_mon_telephone
+            data:
+              title: Chauffage résidence secondaire
+              message: "{{ state_attr(trigger.entity_id, 'friendly_name') }}"
+      - conditions:
+          - condition: trigger
+            id: hors_ligne
+        sequence:
+          - action: notify.mobile_app_mon_telephone
+            data:
+              title: Chauffage résidence secondaire
+              message: >-
+                Module hors ligne depuis 10 min : courant, box ou Internet
+                coupés ?
+      - conditions:
+          - condition: trigger
+            id: retour
+        sequence:
+          - action: notify.mobile_app_mon_telephone
+            data:
+              title: Chauffage résidence secondaire
+              message: Le module est de nouveau en ligne.
