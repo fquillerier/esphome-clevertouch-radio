@@ -3,9 +3,6 @@
 # ressource (/local/chauffage-card.js, module JavaScript).
 # Créer un tableau de bord vide, ⋮ › Modifier › ⋮ › Éditeur de configuration
 # brute, puis coller ce contenu.
-#
-# À ADAPTER : les « prise: » ci-dessous sont des exemples. Mettez l'entité de
-# chaque prise Tuya (Outils de développement › États, filtre « switch. »).
 title: Chauffage
 views:
   - title: Chauffage
@@ -19,12 +16,7 @@ views:
         # module_url: http://192.168.x.x   # facultatif, via le VPN
         rooms:
           - name: Cuisine
-            prise: switch.prise_radiateur_cuisine
           - name: Salle de bain
-            prise: switch.prise_radiateur_salle_de_bain
           - name: Salon
-            prise: switch.prise_radiateur_salon
           - name: Chambre verte
-            prise: switch.prise_radiateur_chambre_verte
           - name: Chambre
-            prise: switch.prise_radiateur_chambre

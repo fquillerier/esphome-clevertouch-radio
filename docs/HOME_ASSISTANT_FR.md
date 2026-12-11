@@ -28,11 +28,6 @@ Dans `homeassistant/` :
 
 ## Ce qu'il faut adapter
 
-**Les prises.** Chaque pièce peut avoir `prise:`, l'entité de la prise Tuya
-qui alimente son radiateur (Outils de développement › États, filtre
-« switch. »). Elle sert à l'interrupteur « Prise du radiateur » de la fiche
-d'une pièce et à l'onglet Plus. Couper la prise demande une confirmation.
-
 **Les pièces.** La carte déduit les entités du nom de la pièce, sans accents
 ni espaces, et du préfixe `chauffage_maison` (le nom de l'appareil MQTT,
 « Chauffage maison », réglé dans Plus › Module de l'application) :
@@ -52,17 +47,20 @@ le module.
 
 - **Accueil** : moyenne des pièces, radiateurs qui chauffent, puissance
   instantanée estimée (chauffe × puissance du radiateur), tuiles des pièces
-  avec le mode lu par le module. Les alertes en haut : prise coupée,
-  radiateur muet, température basse, module hors ligne (toutes les entités
+  avec le mode lu par le module. Les alertes en haut : radiateur muet, température basse, module hors ligne (toutes les entités
   indisponibles).
 - **Historique** : les statistiques de Home Assistant (moyennes sur 5 min
   pendant 10 jours, puis horaires). Sur une installation neuve, l'historique
   commence le jour où le module est relié.
-- **Plus** : les prises, l'état du module, un lien vers son application
+- **Plus** : l'état du module et un lien vers son application
   (`module_url:`, joignable seulement par le VPN).
 
-Le mode de la maison et le réglage des consignes sont affichés mais grisés :
-ils viendront quand le pilotage radio sera validé sur place.
+Le mode de la maison, le mode d'une pièce (dont « Arrêt ») et la consigne
+sont affichés mais grisés : tout passera par le module, en MQTT, quand le
+pilotage radio sera validé sur place. La carte ne pilote rien d'autre que le
+module. Si les radiateurs sont branchés sur des prises connectées, elles
+doivent rester allumées : une prise coupée éteint aussi le récepteur du
+radiateur, que le module ne peut alors plus joindre.
 
 Le module doit être en version 0.4.1 ou plus : c'est elle qui envoie le mode
 et la puissance à Home Assistant.

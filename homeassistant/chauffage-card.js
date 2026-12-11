@@ -1,6 +1,5 @@
 // Carte « Chauffage » pour Home Assistant : le même design que l'application
 // du module (Accueil, Historique, Plus), à partir des entités MQTT du module
-// et, si vous en avez, des prises qui alimentent les radiateurs.
 //
 // Installation : copier ce fichier dans /config/www/, puis Paramètres ›
 // Tableaux de bord › ⋮ › Ressources › Ajouter : /local/chauffage-card.js
@@ -11,10 +10,9 @@
 //   prefix: chauffage_maison          # nom de l'appareil MQTT, sans accents
 //   rooms:
 //     - name: Salon
-//       prise: switch.prise_salon      # facultatif : la prise du radiateur
 //       puissance: 1500                # facultatif (sinon celle du module)
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const COLORS = ["#0f6b5f", "#c2561f", "#2563c9", "#7a4cc2", "#d4a017", "#c2362c", "#1f8a4c", "#5c6b68", "#b8327a", "#0e7490", "#8a5a00", "#4b5563"];
 const MODE = { 0: ["Confort", "comfort"], 1: ["Arrêt", "off"], 2: ["Hors gel", "frost"], 3: ["Réduit", "eco"], 4: ["Minuterie", "comfort"], 8: ["Prog. · Confort", "comfort"], 11: ["Prog. · Réduit", "eco"], 16: ["Manuel", "comfort"] };
 
@@ -58,8 +56,7 @@ h1{font-size:22px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;te
 .room .t{font-size:30px;font-weight:700;line-height:1.1;margin-top:6px;letter-spacing:-.02em}.room .t small{font-size:16px;font-weight:600}.room .t.na{font-size:22px;color:var(--muted)}
 .room .s{font-size:13px;color:var(--muted);margin-top:2px}
 .mchip{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;margin-top:6px;background:var(--seg);color:var(--muted);align-self:flex-start}
-.mchip.comfort{background:var(--warm-bg);color:var(--warm)}.mchip.eco{background:var(--eco-bg);color:var(--eco)}.mchip.frost{background:var(--frost-bg);color:var(--frost)}.mchip.cut{background:#fde8e6;color:#9b2c22}
-.app.dark .mchip.cut{background:#3d1714;color:#ffb3ab}
+.mchip.comfort{background:var(--warm-bg);color:var(--warm)}.mchip.eco{background:var(--eco-bg);color:var(--eco)}.mchip.frost{background:var(--frost-bg);color:var(--frost)}
 .room .bar{margin:10px -12px 0;height:5px;background:var(--seg);margin-top:auto}.room .bar i{display:block;height:100%;background:var(--warm)}
 .room.warn{border-color:var(--warn)}.room.stale{opacity:.6}
 .tabs{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-top:1px solid var(--line);padding:6px 4px 8px}
@@ -82,10 +79,6 @@ h1{font-size:22px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;te
 .step button{width:48px;height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:24px}
 .step button.pl{background:var(--accent);border-color:var(--accent);color:#fff}.step b{font-size:24px;min-width:90px;text-align:center}.step.off{opacity:.45;pointer-events:none}
 .lnk{display:flex;justify-content:space-between;align-items:center;padding:12px 2px 0;color:var(--accent);font-weight:600;font-size:15px;cursor:pointer}
-.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
-.sw{position:relative;width:46px;height:26px;flex:none;display:inline-block}.sw input{opacity:0;width:0;height:0}
-.sw span{position:absolute;inset:0;background:var(--line);border-radius:13px;transition:.2s;cursor:pointer}.sw span:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
-.sw input:checked+span{background:var(--accent)}.sw input:checked+span:before{transform:translateX(20px)}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
 .chips button{flex:none;min-height:36px;border:1px solid var(--line);border-radius:999px;padding:0 14px;font:inherit;font-size:14px;font-weight:600;background:var(--card);color:var(--text);display:flex;align-items:center;gap:6px;cursor:pointer}
 .chips button i{width:9px;height:9px;border-radius:50%;display:inline-block}.chips button.sel{background:var(--chip);border-color:var(--chip);color:var(--chip-tx)}
@@ -120,7 +113,6 @@ class ChauffageCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="app"></div>`;
     this._root = this.shadowRoot.querySelector(".app");
     this._root.addEventListener("click", (e) => this._click(e));
-    this._root.addEventListener("change", (e) => this._change(e));
     if (!this._timer) this._timer = setInterval(() => this._render(), 30000);
   }
 
@@ -152,11 +144,9 @@ class ChauffageCard extends HTMLElement {
         power: r.chauffe || "sensor." + base + "_chauffe",
         silent: r.muet || "binary_sensor." + base + "_radiateur_muet",
         cold: r.froid || "binary_sensor." + base + "_temperature_basse",
-        plug: r.prise || null,
       };
       const st = (id) => (id && h ? h.states[id] : undefined);
       const t = st(ids.temp), a = (t && t.attributes) || {};
-      const plug = st(ids.plug);
       const avail = !!t && t.state !== "unavailable";
       return {
         i, name: r.name, ids, avail,
@@ -166,7 +156,6 @@ class ChauffageCard extends HTMLElement {
         heard: a.heard_s != null ? a.heard_s : null,
         silent: (st(ids.silent) || {}).state === "on",
         cold: (st(ids.cold) || {}).state === "on",
-        plug: plug ? plug.state : null,
         known: !!t,
       };
     });
@@ -180,9 +169,8 @@ class ChauffageCard extends HTMLElement {
     const out = [];
     if (!this._online(rooms)) out.push(["bad", "<b>Module hors ligne</b> : plus de nouvelles du module (courant, box ou Internet coupés).", "home"]);
     rooms.forEach((r) => {
-      if (r.plug === "off") out.push(["", "<b>" + esc(r.name) + "</b> : prise du radiateur coupée.", ""]);
       if (r.cold) out.push(["", "<b>" + esc(r.name) + "</b> : " + f1(r.temp) + " °C, température basse.", ""]);
-      if (r.silent && r.plug !== "off") out.push(["", "<b>" + esc(r.name) + "</b> : " + (r.heard == null ? "radiateur jamais entendu par le module." : "pas de nouvelles depuis " + agoTxt(r.heard) + "."), ""]);
+      if (r.silent) out.push(["", "<b>" + esc(r.name) + "</b> : " + (r.heard == null ? "radiateur jamais entendu par le module." : "pas de nouvelles depuis " + agoTxt(r.heard) + "."), ""]);
     });
     return out;
   }
@@ -216,8 +204,8 @@ class ChauffageCard extends HTMLElement {
       const t = r.temp == null
         ? `<div class="t na">— °</div><div class="s">${r.known ? "température non remontée" : "pas encore reçu"}</div>`
         : `<div class="t">${f1(r.temp)}<small>°</small></div><div class="s">${r.set != null ? "consigne " + f1(r.set) + "°" : "consigne inconnue"}</div>`;
-      const chip = r.plug === "off" ? '<span class="mchip cut">Prise coupée</span>' : m ? `<span class="mchip ${m[1]}">${m[0]}</span>` : "";
-      return `<div class="room${r.silent || r.plug === "off" ? " stale" : ""}${r.cold ? " warn" : ""}" data-room="${r.i}"><div class="n">${esc(r.name)}</div><div class="ic">${r.power > 0 ? "🔥" : ""}</div>${t}${chip}<div class="bar"><i style="width:${r.power || 0}%"></i></div></div>`;
+      const chip = m ? `<span class="mchip ${m[1]}">${m[0]}</span>` : "";
+      return `<div class="room${r.silent ? " stale" : ""}${r.cold ? " warn" : ""}" data-room="${r.i}"><div class="n">${esc(r.name)}</div><div class="ic">${r.power > 0 ? "🔥" : ""}</div>${t}${chip}<div class="bar"><i style="width:${r.power || 0}%"></i></div></div>`;
     }).join("");
     return `${banners}<div class="card">
       <div class="sum"><div><b>${temps.length ? f1(temps.reduce((a, b) => a + b, 0) / temps.length) + "°" : "—"}</b><small>moyenne</small></div>
@@ -240,12 +228,8 @@ class ChauffageCard extends HTMLElement {
     if (!r) return "";
     const m = r.mode != null ? MODE[r.mode] || ["Mode " + r.mode, ""] : null;
     const ser = this._series(r, 24);
-    const plug = r.ids.plug
-      ? `<div class="row" style="margin:6px 0 10px"><b style="font-weight:600">Prise du radiateur</b><label class="sw"><input type="checkbox" data-plug="${esc(r.ids.plug)}"${r.plug === "on" ? " checked" : ""}${r.plug == null || r.plug === "unavailable" ? " disabled" : ""}><span></span></label></div>`
-      : "";
     return `<div class="grab"></div><div class="sh"><h2>${esc(r.name)}</h2><button class="close" data-close="1">✕</button></div>
       <div class="big">${this._ring(r)}<div class="facts"><div>Mode : <b>${m ? m[0] : "inconnu"}</b></div><div>Chauffe : <b>${r.power == null ? "—" : r.power + " %"}</b></div><div>Radiateur : <b>${r.watts ? r.watts + " W" : "puissance ?"}</b></div><div>Nouvelles : <b>${r.heard == null ? "—" : "il y a " + agoTxt(r.heard)}</b></div></div></div>
-      ${plug}
       <div class="seg off"><button>Prog.</button><button>Confort</button><button>Réduit</button><button>Hors gel</button><button>Arrêt</button></div>
       <div class="step off"><button>−</button><b>${f1(r.set)} °C</b><button class="pl">+</button></div>
       <p class="note">Réglage depuis Home Assistant : bientôt, une fois la liaison radio validée.</p>
@@ -254,14 +238,8 @@ class ChauffageCard extends HTMLElement {
   }
 
   _plus(rooms, online) {
-    const plugs = rooms.filter((r) => r.ids.plug);
-    const pl = plugs.length
-      ? plugs.map((r) => `<div class="it">${esc(r.name)}<label class="sw"><input type="checkbox" data-plug="${esc(r.ids.plug)}"${r.plug === "on" ? " checked" : ""}${r.plug == null || r.plug === "unavailable" ? " disabled" : ""}><span></span></label></div>`).join("")
-      : '<div class="it"><span>Aucune prise indiquée dans la carte (option « prise »).</span></div>';
     const url = this._config.module_url;
-    return `<div class="sect">Prises des radiateurs</div><div class="list">${pl}</div>
-      <p class="note" style="margin:8px 6px 0">Couper une prise coupe le radiateur et son récepteur : le module ne l'entend plus et le signale « muet » après 30 min.</p>
-      <div class="sect">Module</div><div class="list">
+    return `<div class="sect">Module</div><div class="list">
         <div class="it">État <span class="${online ? "g" : "r"}">${online ? "en ligne" : "hors ligne"}</span></div>
         <div class="it">Pièces <span>${plural(rooms.length, "pièce")}</span></div>
         ${url ? `<a class="it" href="${esc(url)}" target="_blank" rel="noopener">Application du module <span>ouvrir ›</span></a>` : ""}
@@ -408,14 +386,6 @@ class ChauffageCard extends HTMLElement {
     if (hh) { this._hours = +hh.dataset.hh; this._render(); this._loadStats(this._rooms(), true); return; }
   }
 
-  _change(e) {
-    const p = e.target.closest("[data-plug]");
-    if (p) {
-      const on = p.checked;
-      if (!on && !confirm("Couper l'alimentation de ce radiateur ?")) { p.checked = true; return; }
-      this._hass.callService("homeassistant", on ? "turn_on" : "turn_off", { entity_id: p.dataset.plug });
-    }
-  }
 }
 
 customElements.define("chauffage-card", ChauffageCard);
