@@ -21,7 +21,7 @@ esphome:
   friendly_name: Écoute radiateurs
   project:
     name: fquillerier.ecoute-radiateurs
-    version: "0.6.0"
+    version: "0.6.1"
 
 esp32:
   variant: esp32
@@ -58,8 +58,8 @@ ota:
 
 http_request:
   timeout: 15s
-  # Les redirections de GitHub vers ses fichiers ont de longs en-têtes.
-  buffer_size_rx: 4096
+  # Les réponses de GitHub ont un en-tête de plus de 4 Ko.
+  buffer_size_rx: 8192
   buffer_size_tx: 1024
 
 update:

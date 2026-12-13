@@ -5,6 +5,10 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.6.1
+- Mise à jour en ligne : tampon de réception porté à 8 Ko, car GitHub envoie un
+  en-tête de plus de 4 Ko qui aurait pu faire échouer la vérification.
+
 ## 0.6.0
 - Mise à jour en ligne : le module vérifie sur GitHub toutes les 6 heures si une
   nouvelle version est publiée. Plus › Mise à jour affiche la version disponible,
