@@ -5,6 +5,21 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.8.0
+- Nom réseau du module : **http://lvi.local** (au lieu d'ecoute-radiateurs.local).
+  Le Wi-Fi et les réglages sont conservés.
+- Au démarrage, le module demande leur état à tous les radiateurs des pièces :
+  l'Accueil est à jour en quelques secondes.
+- Après chaque consigne, le module redemande l'état du radiateur 2 s plus tard :
+  la fiche passe à « confirmé » tout de suite, sans attendre son rapport des
+  3 minutes.
+- Flamme et « chauffent » d'après l'indicateur de chauffe envoyé par le
+  radiateur (Deco/Delta).
+- Tests de liaison : émetteur et récepteur se choisissent dans la liste des
+  appareils connus (module, radiateurs des pièces, appareils entendus), ou en
+  saisissant un identifiant.
+- Écoute : corrigé, une même trame pouvait apparaître plusieurs fois.
+
 ## 0.7.0
 - **Pilotage depuis l'Accueil** : dans la fiche d'une pièce, mode (confort,
   réduit, hors gel, arrêt) et consigne au demi-degré, envoyés au radiateur par le

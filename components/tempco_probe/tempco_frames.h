@@ -58,6 +58,9 @@ struct Decoded {
   // Deco/Delta receivers (df reports): seconds of heating, a 16-bit counter.
   bool has_heat_s{false};
   uint16_t heat_s{0};
+  // Deco/Delta receivers: "df 00 xx ff 40", bit 0 of ff = heating now.
+  bool has_heating{false};
+  bool heating{false};
 };
 Decoded decode(const std::vector<uint8_t> &p);
 // One line in French, e.g.
@@ -129,6 +132,8 @@ class Registry {
     bool has_heat{false};
     uint16_t heat_s{0};
     uint32_t heat_ms{0};
+    bool has_heating{false};
+    bool heating{false};
   };
   const std::map<uint32_t, Dev> &devices() const { return this->devs_; }
 

@@ -233,7 +233,12 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   struct QueuedCmd {
     std::vector<uint8_t> frame;
     uint8_t sent{0};
+    uint8_t times{2};        // sends (0.5 s apart)
+    uint32_t not_before{0};  // millis()
   };
+  // Asks a receiver for its state (19), from the module's remote ID.
+  void queue_poll_(uint32_t rx, uint32_t delay_ms);
+  bool boot_polled_{false};
   std::vector<QueuedCmd> cmd_q_;
   uint32_t cmd_last_ms_{0};
   float comfort_c_[12]{};  // last comfort setpoint chosen per room (for the house mode)

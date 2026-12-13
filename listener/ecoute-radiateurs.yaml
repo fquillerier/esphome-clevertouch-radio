@@ -2,7 +2,7 @@
 #
 # Application autonome, sans Home Assistant : après le flash, l'ESP32 crée le
 # point d'accès Wi-Fi « Ecoute-Radiateurs » pour choisir votre réseau, puis
-# tout se passe dans son application web (http://ecoute-radiateurs.local ou
+# tout se passe dans son application web (http://lvi.local ou
 # son adresse IP) : Accueil, Historique, Plus et Dépannage (écoute radio).
 # Home Assistant (facultatif) le reçoit par MQTT chiffré (TLS), réglé dans
 # Plus › Home Assistant : aucun port à ouvrir dans la box.
@@ -17,11 +17,12 @@
 #   GDO0 -> GPIO4    CSN  -> GPIO5    GDO2 : non branché
 
 esphome:
-  name: ecoute-radiateurs
+  # Nom réseau : http://lvi.local
+  name: lvi
   friendly_name: Écoute radiateurs
   project:
     name: fquillerier.ecoute-radiateurs
-    version: "0.7.0"
+    version: "0.8.0"
 
 esp32:
   variant: esp32

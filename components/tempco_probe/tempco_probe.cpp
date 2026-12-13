@@ -409,7 +409,7 @@ std::string TempcoProbe::room_command(size_t room, float setpoint_c, uint8_t mod
     this->comfort_c_[room] = setpoint_c;
   // A newer order for the same receiver replaces one not sent yet.
   for (auto it = this->cmd_q_.begin(); it != this->cmd_q_.end();) {
-    if (it->sent == 0 && get_u32(it->frame, 5) == r.rx_id)
+    if (it->sent == 0 && get_u32(it->frame, 5) == r.rx_id && it->frame.size() > 9)
       it = this->cmd_q_.erase(it);
     else
       ++it;
@@ -417,6 +417,8 @@ std::string TempcoProbe::room_command(size_t room, float setpoint_c, uint8_t mod
   QueuedCmd q;
   q.frame = build_report(this->remote_id(), r.rx_id, c_to_f10(room_c), c_to_f10(setpoint_c), mode);
   this->cmd_q_.push_back(q);
+  // Then its state, to confirm at once (it otherwise reports every 3 min).
+  this->queue_poll_(r.rx_id, 2000);
   ESP_LOGI(TAG, "pilotage %s : %.1f °C, mode %u", std::string(r.name, strnlen(r.name, NAME_LEN)).c_str(), setpoint_c,
            mode);
   return "";
@@ -439,18 +441,36 @@ std::string TempcoProbe::house_command(uint8_t mode) {
   return n == 0 ? "aucune pièce avec un radiateur" : "";
 }
 
+void TempcoProbe::queue_poll_(uint32_t rx, uint32_t delay_ms) {
+  QueuedCmd q;
+  q.frame = build_poll(this->remote_id(), rx);
+  q.times = 1;
+  q.not_before = millis() + delay_ms;
+  this->cmd_q_.push_back(q);
+}
+
 void TempcoProbe::cmd_tick_() {
   std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  uint32_t now = millis();
+  // After a restart, the state of every radiator is unknown: ask each one
+  // (20 s after boot, then one every 1.5 s through the queue).
+  if (!this->boot_polled_ && now > 20000) {
+    this->boot_polled_ = true;
+    if (this->tx_switch_ != nullptr && this->tx_switch_->state) {
+      for (size_t i = 0; i < this->rooms_.n; i++)
+        if (this->rooms_.rooms[i].rx_id != 0)
+          this->queue_poll_(this->rooms_.rooms[i].rx_id, 0);
+    }
+  }
   if (this->cmd_q_.empty() || this->test_ != TEST_NONE || this->pair_ != PAIR_NONE)
     return;
-  uint32_t now = millis();
   QueuedCmd &q = this->cmd_q_.front();
   uint32_t gap = q.sent == 0 ? 1500 : 500;
-  if (this->cmd_last_ms_ != 0 && now - this->cmd_last_ms_ < gap)
+  if ((this->cmd_last_ms_ != 0 && now - this->cmd_last_ms_ < gap) || (int32_t) (now - q.not_before) < 0)
     return;
   this->send_(q.frame);
   this->cmd_last_ms_ = now;
-  if (++q.sent >= 2)
+  if (++q.sent >= q.times)
     this->cmd_q_.erase(this->cmd_q_.begin());
 }
 
@@ -788,6 +808,8 @@ std::string TempcoProbe::json_state() {
     j += ",\"set\":" + num_or_null(set_src != nullptr, set_src ? set_src->setpoint_c : 0);
     j += ",\"mode\":" + (set_src ? std::to_string(set_src->mode) : std::string("null"));
     j += ",\"power\":" + (has_rx && rx->second.has_power ? std::to_string(rx->second.power) : std::string("null"));
+    j += ",\"on\":" +
+         (has_rx && rx->second.has_heating ? std::string(rx->second.heating ? "true" : "false") : std::string("null"));
     j += ",\"ms\":" + (has_rx ? std::to_string(rx->second.last_ms) : std::string("null"));
     j += ",\"rssi\":" + (has_rx ? json_num1(rx->second.rssi) : std::string("null"));
     RoomAlert al = this->alert_of_(i, now);

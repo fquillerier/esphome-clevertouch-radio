@@ -189,6 +189,10 @@ Decoded decode(const std::vector<uint8_t> &p) {
       d.power_pct = p[at + 2];
     } else if (tag == 0xdf && is_first && n == 4) {
       d.changed_on_device = (p[at + 1] & 0x01) != 0;
+      if ((d.from >> 24) == 0xd0) {
+        d.has_heating = true;
+        d.heating = (p[at + 2] & 0x01) != 0;
+      }
     } else if (tag == 0xda && n == 4 && d.cmd == 0xdf) {
       d.has_heat_s = true;
       d.heat_s = (uint16_t) (p[at] << 8 | p[at + 1]);
@@ -374,6 +378,10 @@ void Registry::add(const std::vector<uint8_t> &p, float rssi, float foff_khz, ui
   if (d.has_power) {
     v.has_power = true;
     v.power = d.power_pct;
+  }
+  if (d.has_heating) {
+    v.has_heating = true;
+    v.heating = d.heating;
   }
   if (d.has_heat_s) {
     uint32_t dt = now_ms - v.heat_ms;

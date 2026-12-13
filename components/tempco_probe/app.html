@@ -377,8 +377,10 @@ dialog .row{justify-content:flex-end;margin-top:12px}
       </div>
       <div class="card form">
         <div class="lbl">Tests de liaison</div>
-        <label>Télécommande (émetteur)<input type="text" class="id" id="idE" maxlength="8" placeholder="F14F8B6C"></label>
-        <label>Récepteur (radiateur)<input type="text" class="id" id="idR" maxlength="8" placeholder="F11A6571"></label>
+        <label>Émetteur<select id="selE"></select></label>
+        <input type="text" class="id" id="idE" maxlength="8" placeholder="identifiant, ex. D04FB7D8" style="display:none">
+        <label>Récepteur (radiateur)<select id="selR"></select></label>
+        <input type="text" class="id" id="idR" maxlength="8" placeholder="identifiant, ex. D0E00635" style="display:none">
         <div class="row"><button class="btn" id="take">Reprendre le dernier échange</button></div>
         <div class="row"><button class="btn p" id="poll" disabled>Interroger le récepteur</button><button class="btn p" id="replay" disabled>Rejouer la dernière trame</button></div>
         <div class="lbl" style="margin-top:14px">Envoyer une consigne, comme la télécommande</div>
@@ -444,14 +446,18 @@ document.addEventListener("click",e=>{const g=e.target.closest("[data-go]");if(g
 async function api(path,opt){if(DEMO)return demo(path);const r=await fetch(path,opt);if(!r.ok)throw new Error(r.status);return r.json()}
 async function act(q,okMsg){try{const r=await api("/api/action?"+q,{method:"POST"});if(r.ok===false){toast(r.error||"refusé");return false}if(okMsg)toast(okMsg);setTimeout(tick,350);return true}catch(e){toast("Module injoignable");return false}}
 async function tick(){
+  // One at a time: two ticks at once would fetch the same frames twice.
+  if(S.ticking)return;S.ticking=true;
   try{
     const st=await api("/api/etat");S.st=st;S.clock=Date.now();S.online=true;
+    if(st.last<S.seq){S.seq=0;S.lastN=0}// module restarted: its frame numbers start again
     let more=true,n=0;
     while(more&&n<10){const fr=await api("/api/trames?depuis="+S.seq);n++;
       if(fr.lost&&S.seq)toast("Des trames ont été perdues (tampon du module plein)");
       if(fr.frames.length){S.seq=fr.frames[fr.frames.length-1].n;addFrames(fr.frames)}more=fr.frames.length>=60}
     if(S.view==="hist"&&Date.now()-S.histAt>60000)loadHist(false);
   }catch(e){S.online=false}
+  S.ticking=false;
   renderAll();
 }
 setInterval(tick,DEMO?4000:2500);
@@ -475,14 +481,14 @@ function alertList(){const st=S.st,out=[];
   return out}
 function roomState(r){
   const stale=r.ms==null||(Date.now()-at(r.ms))>20*60000;
-  return{stale,heat:r.power>0,noreport:r.temp==null}
+  return{stale,heat:r.on!=null?r.on:r.power>0,noreport:r.temp==null}
 }
 function renderHome(){
   const st=S.st,rooms=st.rooms;
   const temps=rooms.filter(r=>r.temp!=null&&!roomState(r).stale).map(r=>r.temp);
   $("avg").textContent=temps.length?f1(temps.reduce((a,b)=>a+b,0)/temps.length)+"°":"—";
   const known=rooms.filter(r=>r.power!=null);
-  $("heating").innerHTML=known.length?known.filter(r=>r.power>0).length+'<small style="font-size:14px"> / '+rooms.length+"</small>":"—";
+  $("heating").innerHTML=known.length?known.filter(r=>roomState(r).heat).length+'<small style="font-size:14px"> / '+rooms.length+"</small>":"—";
   const kw=known.reduce((a,r)=>a+r.power/100*r.watts,0)/1000;
   $("kw").innerHTML=known.length?f1(kw)+'<small style="font-size:14px"> kW</small>':"—";
   const al=alertList();
@@ -710,6 +716,7 @@ function renderDep(){const st=S.st;
   $("sv").textContent=st.valid;$("so").textContent=st.other;$("swn").textContent=S.frames.length;$("sb").textContent=st.buffered+"/"+st.capacity;
   $("tx").checked=st.tx;$("poll").disabled=$("replay").disabled=$("cmd").disabled=!st.tx||st.testing;
   if(document.activeElement!==$("idE"))$("idE").value=st.emitter;if(document.activeElement!==$("idR"))$("idR").value=st.target;
+  fillPick("selE","idE",st.emitter,true);fillPick("selR","idR",st.target,false);
   $("res").textContent=st.result||"Aucun test lancé.";
   $("pa-ctrl").textContent=st.module_id?st.module_id+" (E3 : "+st.ctrl+")":(st.ctrl||"—");$("pa-corr").textContent=st.corr==null?"pas encore mesurée":(st.corr>0?"+":"")+f1(st.corr)+" kHz";
   const pairing=st.pairing>0;$("pa-go").disabled=!st.tx||pairing||st.testing;$("pa-stop").style.display=pairing?"":"none";
@@ -725,6 +732,19 @@ function renderDep(){const st=S.st;
 $("preset").onchange=e=>act("preset="+e.target.value,"Réglage radio changé");
 $("crc").onchange=e=>act("crc="+(e.target.checked?1:0));
 $("tx").onchange=e=>act("tx="+(e.target.checked?1:0),e.target.checked?"Émission autorisée":"Émission coupée");
+// Device pickers: the module, the devices heard and the rooms' radiators, by name.
+function knownIds(withModule){const st=S.st,m=new Map();
+  if(withModule&&st.module_id)m.set(st.module_id,(nameOf(st.module_id)||"Ce module")+" (module)");
+  st.rooms.forEach(r=>{if(r.rx)m.set(r.rx,(nameOf(r.rx)||"Radiateur")+" · "+r.name)});
+  st.devices.forEach(d=>{if(!m.has(d.id))m.set(d.id,nameOf(d.id)||(roleOf(d)==="rx"?"Radiateur":roleOf(d)==="tx"?"Télécommande":"Appareil"))});
+  return m}
+function fillPick(sel,inp,cur,withModule){const s=$(sel);if(document.activeElement===s)return;const m=knownIds(withModule);
+  const opts=[['',"— choisir —"]].concat([...m].map(([id,n])=>[id,n+" · "+id])).concat([["*","Autre identifiant…"]]);
+  const key=JSON.stringify(opts)+cur;if(s._k!==key){s._k=key;s.innerHTML=opts.map(o=>'<option value="'+o[0]+'">'+esc(o[1])+"</option>").join("")}
+  const custom=cur&&!m.has(cur);s.value=custom?"*":(cur||"");$(inp).style.display=custom||s.value==="*"?"":"none"}
+$("selE").onchange=$("selR").onchange=e=>{const inp=e.target.id==="selE"?"idE":"idR",v=e.target.value;
+  if(v==="*"){$(inp).style.display="";$(inp).focus();return}$(inp).style.display="none";$(inp).value=v;
+  act("emetteur="+encodeURIComponent($("idE").value)+"&recepteur="+encodeURIComponent($("idR").value))};
 $("idE").onchange=$("idR").onchange=()=>act("emetteur="+encodeURIComponent($("idE").value)+"&recepteur="+encodeURIComponent($("idR").value));
 $("take").onclick=()=>act("reprendre=1");
 $("pa-go").onclick=()=>act("appairer=1","Appairage lancé");$("pa-stop").onclick=()=>act("appairer=0","Appairage annulé");
@@ -740,7 +760,7 @@ $("dlg-c").onclick=()=>$("dlg").close();
 
 // fenêtre d'écoute
 function info(fr){const b=fr.h.split(" ");if(!fr.e)return{from:null,to:null,cmd:null,b};return{from:b.slice(1,5).join("").toUpperCase(),to:b.slice(6,10).join("").toUpperCase(),cmd:b[10],b}}
-function addFrames(list){for(const fr of list){fr.t=at(fr.ms);const x=info(fr);fr.x=x;
+function addFrames(list){for(const fr of list){if(fr.n<=S.lastN)continue;S.lastN=fr.n;fr.t=at(fr.ms);const x=info(fr);fr.x=x;
     if(x.from){const k=x.from+">"+x.to,p=S.prev[k];fr.prev=p&&p.length===x.b.length?p:null;S.prev[k]=x.b}S.frames.push(fr)}
   if(S.view==="dep"&&!S.paused)renderWin(false)}
 function visible(fr){if(S.filter==="e3"&&!fr.e)return false;if(S.filter==="other"&&fr.e)return false;if(S.dev&&!(fr.x.from===S.dev||fr.x.to===S.dev))return false;return true}

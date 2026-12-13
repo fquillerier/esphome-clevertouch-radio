@@ -192,6 +192,10 @@ int main() {
           -55, 0, 24000);
     const auto &dv = g.devices().at(0xd0e00635);
     CHECK(dv.has_room && dv.has_power && dv.power == 100, "heat power %u", (unsigned) dv.power);
+    CHECK(dv.has_heating && dv.heating, "heating bit");
+    Decoded idle = decode(
+        hex("22 d0e00635 c6 d04fb7d8 df 00 20 04 40 8a 02 a8 00 4b 02 b1 1a 00 da 09 9d 00 00 0b 01 0a 0b 1d 00"));
+    CHECK(idle.crc_ok && idle.has_heating && !idle.heating && idle.heat_s == 0x099d && idle.has_room, "df idle");
   }
 
   printf("%d checks, %d failed\n", g_checks, g_failed);

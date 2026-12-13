@@ -65,7 +65,7 @@ mètres d'un radiateur et de sa télécommande pour les premiers essais.
 3. Toujours sur web.esphome.io, cliquez **Configure Wi-Fi** et choisissez votre
    réseau. À défaut, l'ESP32 crée le point d'accès **Ecoute-Radiateurs** :
    connectez-vous-y depuis un téléphone et choisissez le réseau.
-4. Ouvrez http://ecoute-radiateurs.local (ou son adresse IP, visible sur votre
+4. Ouvrez http://lvi.local (ou son adresse IP, visible sur votre
    box). Ajoutez la page à l'écran d'accueil du téléphone pour l'ouvrir comme
    une application.
 
