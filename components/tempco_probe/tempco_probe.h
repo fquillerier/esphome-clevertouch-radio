@@ -125,7 +125,9 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   // Piloting (Accueil): the module, as the receivers' remote (its d0 ID), sends
   // the setpoint and mode to a room's receiver, or to every room. Queued, each
   // sent twice 0.5 s apart, 1.5 s between rooms. Returns an error, or "".
-  std::string room_command(size_t room, float setpoint_c, uint8_t mode);
+  // setpoint_c < 0: the room's temperature for that mode (Plus › Pièces rules);
+  // otherwise it becomes the room's temperature for that mode, after the rules.
+  std::string room_command(size_t room, uint8_t mode, float setpoint_c = -1.0f);
   std::string house_command(uint8_t mode);
   // The ID the Deco/Delta receivers know the module by (d0 + the last 3 bytes).
   uint32_t remote_id() const { return 0xd0000000 | (this->ctrl_id_ & 0x00ffffff); }
@@ -241,8 +243,13 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   bool boot_polled_{false};
   std::vector<QueuedCmd> cmd_q_;
   uint32_t cmd_last_ms_{0};
-  float comfort_c_[12]{};  // last comfort setpoint chosen per room (for the house mode)
+  RoomTemps temps_{};
+  ESPPreferenceObject temps_pref_;
+  uint8_t last_order_[12];  // last mode sent per room (0xff: none since boot)
   void cmd_tick_();
+  // A radiator's report keeps the room's temperature for its mode (set on the
+  // radiator or by another remote). Hors gel only if ordered (else: open window).
+  void sync_temps_(const std::vector<uint8_t> &p);
 
   std::recursive_mutex mu_;
   FrameRing ring_{400};

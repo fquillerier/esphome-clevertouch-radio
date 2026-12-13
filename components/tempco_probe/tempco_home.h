@@ -64,6 +64,21 @@ struct RoomCfg {
   uint32_t tx_id{0};  // the remote it is paired to
 };
 
+// Temperatures chosen per room and per mode, in tenths of °C (the remote's
+// rules): confort 5.5-30.0; eco 5.5-19.0 and at most confort - 0.5; hors gel
+// 5.0-10.0. Steps of 0.5 °C.
+enum TempSlot : uint8_t { SLOT_CONFORT = 0, SLOT_ECO = 1, SLOT_HORS_GEL = 2 };
+struct RoomTemps {
+  int16_t t[12][3];
+};
+void temps_default(RoomTemps &rt);
+// The slot of a mode (0 confort, 3 eco, 2 hors gel, 1 arrêt -> hors gel), or -1.
+int mode_slot(uint8_t mode);
+// Stores `tenths` for the mode's slot, after the rules (confort lowered: eco
+// follows); returns what is stored.
+int16_t set_mode_temp(RoomTemps &rt, size_t room, uint8_t mode, int16_t tenths);
+int16_t mode_temp(const RoomTemps &rt, size_t room, uint8_t mode);
+
 struct RoomsStore {
   uint8_t n{0};
   RoomCfg rooms[MAX_ROOMS]{};

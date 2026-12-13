@@ -95,13 +95,13 @@ const char *mode_name(uint8_t mode) {
     case 0x02:
       return "hors gel";
     case 0x03:
-      return "réduit";
+      return "éco";
     case 0x04:
       return "minuterie";
     case 0x08:
       return "auto, période confort";
     case 0x0b:
-      return "auto, période réduit";
+      return "auto, période éco";
     case 0x10:
       return "manuel";
     default:

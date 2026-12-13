@@ -85,7 +85,7 @@ int main() {
         c_text(dd.setpoint_c).c_str(), dd.mode);
   CHECK(!dd.changed_on_device, "not changed");
   d = describe(df);
-  CHECK(contains(d, "rapport d'état [df] : pièce 20,4 °C, consigne 14,5 °C (réduit), puissance 0 %"), "%s", d.c_str());
+  CHECK(contains(d, "rapport d'état [df] : pièce 20,4 °C, consigne 14,5 °C (éco), puissance 0 %"), "%s", d.c_str());
 
   // Changed on the radiator: timer 17.0 C.
   std::vector<uint8_t> tm =

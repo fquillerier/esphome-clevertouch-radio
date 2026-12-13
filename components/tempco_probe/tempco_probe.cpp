@@ -125,6 +125,10 @@ void TempcoProbe::set_crc_filter(bool on) {
 void TempcoProbe::setup() {
   this->rooms_pref_ = global_preferences->make_preference<RoomsStore>(fnv1_hash("tempco_rooms"), true);
   this->names_pref_ = global_preferences->make_preference<NamesStore>(fnv1_hash("tempco_names"), true);
+  this->temps_pref_ = global_preferences->make_preference<RoomTemps>(fnv1_hash("tempco_temps"), true);
+  if (!this->temps_pref_.load(&this->temps_))
+    temps_default(this->temps_);
+  memset(this->last_order_, 0xff, sizeof(this->last_order_));
   this->settings_pref_ = global_preferences->make_preference<Settings>(fnv1_hash("tempco_settings"), true);
   if (!this->rooms_pref_.load(&this->rooms_) || this->rooms_.n > MAX_ROOMS)
     this->rooms_ = RoomsStore{};
@@ -216,6 +220,7 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
   std::lock_guard<std::recursive_mutex> lock(this->mu_);
   this->registry_.add(p, rssi, freq_offset / 1000.0f, now);
   this->ring_.push(p, now, rssi, freq_offset / 1000.0f);
+  this->sync_temps_(p);
   this->counts_dirty_ = true;
 
   std::string text = describe(p);
@@ -362,7 +367,7 @@ void TempcoProbe::start_command(float setpoint_c, uint8_t mode) {
   if (!this->prepare_test_("Envoi de consigne", from, to))
     return;
   if (setpoint_c < 5.0f || setpoint_c > 30.0f || (mode != 0 && mode != 2 && mode != 3)) {
-    this->set_result_("Envoi non lancé : consigne entre 5 et 30 °C, mode confort, réduit ou hors gel");
+    this->set_result_("Envoi non lancé : consigne entre 5 et 30 °C, mode confort, éco ou hors gel");
     return;
   }
   const std::vector<uint8_t> *tmpl = this->registry_.last_frame(from, to);
@@ -387,7 +392,7 @@ void TempcoProbe::start_command(float setpoint_c, uint8_t mode) {
   ESP_LOGI(TAG, "consigne : %s", hex_bytes(out).c_str());
 }
 
-std::string TempcoProbe::room_command(size_t room, float setpoint_c, uint8_t mode) {
+std::string TempcoProbe::room_command(size_t room, uint8_t mode, float setpoint_c) {
   std::lock_guard<std::recursive_mutex> lock(this->mu_);
   if (this->tx_switch_ == nullptr || !this->tx_switch_->state)
     return "émission désactivée (Plus › Dépannage › Tests et appairage)";
@@ -396,17 +401,21 @@ std::string TempcoProbe::room_command(size_t room, float setpoint_c, uint8_t mod
   const RoomCfg &r = this->rooms_.rooms[room];
   if (r.rx_id == 0)
     return "pas de radiateur associé à cette pièce";
-  if (mode != 0 && mode != 1 && mode != 2 && mode != 3)
+  if (mode_slot(mode) < 0 || room >= 12)
     return "mode non pris en charge";
-  if (setpoint_c < 5.0f || setpoint_c > 30.0f)
-    return "consigne entre 5 et 30 °C";
+  if (setpoint_c >= 0.0f && mode != 1) {
+    int16_t before = mode_temp(this->temps_, room, mode);
+    set_mode_temp(this->temps_, room, mode, (int16_t) lroundf(setpoint_c * 10.0f));
+    if (before != mode_temp(this->temps_, room, mode) || mode == 0)
+      this->temps_pref_.save(&this->temps_);
+  }
+  setpoint_c = mode_temp(this->temps_, room, mode) / 10.0f;
   float room_c = 20.0f;
   const auto &devs = this->registry_.devices();
   auto rx = devs.find(r.rx_id);
   if (rx != devs.end() && rx->second.has_room)
     room_c = rx->second.room_c;
-  if (mode == 0 && room < 12)
-    this->comfort_c_[room] = setpoint_c;
+  this->last_order_[room] = mode;
   // A newer order for the same receiver replaces one not sent yet.
   for (auto it = this->cmd_q_.begin(); it != this->cmd_q_.end();) {
     if (it->sent == 0 && get_u32(it->frame, 5) == r.rx_id && it->frame.size() > 9)
@@ -430,15 +439,34 @@ std::string TempcoProbe::house_command(uint8_t mode) {
   for (size_t i = 0; i < this->rooms_.n; i++) {
     if (this->rooms_.rooms[i].rx_id == 0)
       continue;
-    float c = mode == 2   ? 7.0f
-              : mode == 3 ? 16.0f
-                          : (i < 12 && this->comfort_c_[i] >= 5.0f ? this->comfort_c_[i] : 19.0f);
-    err = this->room_command(i, c, mode);
+    err = this->room_command(i, mode);
     if (!err.empty())
       return err;
     n++;
   }
   return n == 0 ? "aucune pièce avec un radiateur" : "";
+}
+
+void TempcoProbe::sync_temps_(const std::vector<uint8_t> &p) {
+  if (!is_e3_layout(p) || !app_crc_ok(p) || p[10] != 0xdf)
+    return;
+  Decoded d = decode(p);
+  if (!d.has_setpoint || (d.mode != 0 && d.mode != 3 && d.mode != 2))
+    return;
+  bool changed = false;
+  for (size_t i = 0; i < this->rooms_.n && i < 12; i++) {
+    if (this->rooms_.rooms[i].rx_id != d.from)
+      continue;
+    if (d.mode == 2 && this->last_order_[i] != 2)
+      continue;
+    int16_t v = (int16_t) lroundf(d.setpoint_c * 10.0f);
+    if (mode_temp(this->temps_, i, d.mode) != v) {
+      set_mode_temp(this->temps_, i, d.mode, v);
+      changed = true;
+    }
+  }
+  if (changed)
+    this->temps_pref_.save(&this->temps_);
 }
 
 void TempcoProbe::queue_poll_(uint32_t rx, uint32_t delay_ms) {
@@ -810,6 +838,12 @@ std::string TempcoProbe::json_state() {
     j += ",\"power\":" + (has_rx && rx->second.has_power ? std::to_string(rx->second.power) : std::string("null"));
     j += ",\"on\":" +
          (has_rx && rx->second.has_heating ? std::string(rx->second.heating ? "true" : "false") : std::string("null"));
+    if (i < 12) {
+      j += ",\"tc\":" + json_num1(this->temps_.t[i][SLOT_CONFORT] / 10.0f) +
+           ",\"te\":" + json_num1(this->temps_.t[i][SLOT_ECO] / 10.0f) +
+           ",\"th\":" + json_num1(this->temps_.t[i][SLOT_HORS_GEL] / 10.0f) +
+           ",\"ordre\":" + (this->last_order_[i] == 0xff ? std::string("null") : std::to_string(this->last_order_[i]));
+    }
     j += ",\"ms\":" + (has_rx ? std::to_string(rx->second.last_ms) : std::string("null"));
     j += ",\"rssi\":" + (has_rx ? json_num1(rx->second.rssi) : std::string("null"));
     RoomAlert al = this->alert_of_(i, now);

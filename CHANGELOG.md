@@ -5,6 +5,21 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.9.0
+- « Réduit » devient **Eco**, partout (Accueil, écoute, Home Assistant).
+- Chaque pièce garde **sa température pour chaque mode**, avec les règles de la
+  télécommande : confort 5,5 à 30 °C ; eco 5,5 à 19 °C et au plus confort
+  − 0,5 °C (baisser le confort fait suivre l'eco) ; hors gel 5 à 10 °C
+  (7 °C par défaut). Pas de 0,5 °C. Choisir un mode envoie la température de la
+  pièce pour ce mode ; +/− la modifie.
+- **Mode de la maison** : Confort, Eco, Absence (= hors gel) ou Arrêt, chaque
+  radiateur avec les températures de sa pièce.
+- Une consigne changée ailleurs (sur le radiateur) met à jour la température de
+  la pièce pour ce mode.
+- **Fenêtre ouverte** : quand un radiateur passe de lui-même en hors gel alors
+  que le module avait demandé confort ou eco, l'Accueil l'indique (alerte,
+  pastille, fiche) ; il reviendra seul au mode précédent à la fermeture.
+
 ## 0.8.0
 - Nom réseau du module : **http://lvi.local** (au lieu d'ecoute-radiateurs.local).
   Le Wi-Fi et les réglages sont conservés.

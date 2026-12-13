@@ -130,6 +130,23 @@ int main() {
   a = room_alert(false, false, 0, false, 0, 5.0f, 99 * M, 30 * M);
   CHECK(!a.silent && !a.cold, "no radiator configured");
 
+  // Temperatures per mode (remote's rules).
+  {
+    RoomTemps rt;
+    temps_default(rt);
+    CHECK(mode_temp(rt, 0, 0) == 190 && mode_temp(rt, 0, 3) == 160 && mode_temp(rt, 0, 2) == 70 &&
+              mode_temp(rt, 0, 1) == 70,
+          "defaults");
+    CHECK(set_mode_temp(rt, 0, 3, 195) == 185, "eco <= confort - 0.5");
+    CHECK(set_mode_temp(rt, 0, 0, 250) == 250 && set_mode_temp(rt, 0, 3, 230) == 190, "eco <= 19");
+    CHECK(set_mode_temp(rt, 0, 0, 170) == 170 && mode_temp(rt, 0, 3) == 165, "confort lowered: eco follows");
+    CHECK(set_mode_temp(rt, 0, 2, 30) == 50 && set_mode_temp(rt, 0, 2, 120) == 100, "hors gel 5-10");
+    CHECK(set_mode_temp(rt, 0, 0, 10) == 55 && set_mode_temp(rt, 0, 0, 400) == 300, "confort 5.5-30");
+    CHECK(set_mode_temp(rt, 0, 0, 213) == 215 && set_mode_temp(rt, 0, 0, 212) == 210, "steps of 0.5");
+    CHECK(set_mode_temp(rt, 0, 0, 55) == 55 && mode_temp(rt, 0, 3) == 50, "confort at minimum");
+    CHECK(set_mode_temp(rt, 0, 8, 200) == 0 && set_mode_temp(rt, 12, 0, 200) == 0, "invalid");
+  }
+
   printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

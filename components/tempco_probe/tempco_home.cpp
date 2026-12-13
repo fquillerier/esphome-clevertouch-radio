@@ -247,5 +247,60 @@ Stats room_stats(const std::vector<Sample> &samples, uint16_t interval_min, uint
   return st;
 }
 
+// ---------------------------------------------------------------------------
+// Temperatures per room and mode
+
+static int16_t clamp_half(int16_t v, int16_t lo, int16_t hi) {
+  v = (int16_t) (((v + (v >= 0 ? 2 : -2)) / 5) * 5);  // nearest 0.5 °C
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+void temps_default(RoomTemps &rt) {
+  for (auto &r : rt.t) {
+    r[SLOT_CONFORT] = 190;
+    r[SLOT_ECO] = 160;
+    r[SLOT_HORS_GEL] = 70;
+  }
+}
+
+int mode_slot(uint8_t mode) {
+  switch (mode) {
+    case 0x00:
+      return SLOT_CONFORT;
+    case 0x03:
+      return SLOT_ECO;
+    case 0x01:
+    case 0x02:
+      return SLOT_HORS_GEL;
+    default:
+      return -1;
+  }
+}
+
+static int16_t eco_max(int16_t confort) { return confort - 5 < 190 ? (int16_t) (confort - 5) : (int16_t) 190; }
+
+int16_t set_mode_temp(RoomTemps &rt, size_t room, uint8_t mode, int16_t tenths) {
+  int slot = mode_slot(mode);
+  if (room >= 12 || slot < 0)
+    return 0;
+  int16_t *r = rt.t[room];
+  if (slot == SLOT_CONFORT) {
+    r[SLOT_CONFORT] = clamp_half(tenths, 55, 300);
+    int16_t hi = eco_max(r[SLOT_CONFORT]);
+    r[SLOT_ECO] = clamp_half(r[SLOT_ECO], hi < 55 ? hi : 55, hi);
+  } else if (slot == SLOT_ECO) {
+    int16_t hi = eco_max(r[SLOT_CONFORT]);
+    r[SLOT_ECO] = clamp_half(tenths, hi < 55 ? hi : 55, hi);
+  } else {
+    r[SLOT_HORS_GEL] = clamp_half(tenths, 50, 100);
+  }
+  return r[slot];
+}
+
+int16_t mode_temp(const RoomTemps &rt, size_t room, uint8_t mode) {
+  int slot = mode_slot(mode);
+  return room < 12 && slot >= 0 ? rt.t[room][slot] : 0;
+}
+
 }  // namespace tempco_probe
 }  // namespace esphome

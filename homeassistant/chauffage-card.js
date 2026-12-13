@@ -14,7 +14,7 @@
 
 const VERSION = "1.1.0";
 const COLORS = ["#0f6b5f", "#c2561f", "#2563c9", "#7a4cc2", "#d4a017", "#c2362c", "#1f8a4c", "#5c6b68", "#b8327a", "#0e7490", "#8a5a00", "#4b5563"];
-const MODE = { 0: ["Confort", "comfort"], 1: ["Arrêt", "off"], 2: ["Hors gel", "frost"], 3: ["Réduit", "eco"], 4: ["Minuterie", "comfort"], 8: ["Prog. · Confort", "comfort"], 11: ["Prog. · Réduit", "eco"], 16: ["Manuel", "comfort"] };
+const MODE = { 0: ["Confort", "comfort"], 1: ["Arrêt", "off"], 2: ["Hors gel", "frost"], 3: ["Eco", "eco"], 4: ["Minuterie", "comfort"], 8: ["Prog. · Confort", "comfort"], 11: ["Prog. · Eco", "eco"], 16: ["Manuel", "comfort"] };
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const f1 = (v) => (v == null || isNaN(v) ? "—" : Number(v).toFixed(1).replace(".", ","));
@@ -212,7 +212,7 @@ class ChauffageCard extends HTMLElement {
       <div><b>${known.length ? known.filter((r) => r.power > 0).length + '<small style="font-size:14px"> / ' + rooms.length + "</small>" : "—"}</b><small>chauffent</small></div>
       <div><b>${known.length ? f1(kw) + '<small style="font-size:14px"> kW</small>' : "—"}</b><small>en ce moment</small></div></div>
       <div class="lbl">Mode de la maison <span class="m">bientôt</span></div>
-      <div class="seg off"><button class="sel">Programmes</button><button>Confort</button><button>Réduit</button><button>Absence</button></div>
+      <div class="seg off"><button class="sel">Programmes</button><button>Confort</button><button>Eco</button><button>Absence</button></div>
       <div class="next"><span>Le pilotage arrive une fois la liaison radio validée.</span></div></div>
       <div class="lbl" style="margin:16px 4px 10px">Pièces <span class="m">touchez une pièce</span></div>
       <div class="grid">${tiles}</div>`;
@@ -230,7 +230,7 @@ class ChauffageCard extends HTMLElement {
     const ser = this._series(r, 24);
     return `<div class="grab"></div><div class="sh"><h2>${esc(r.name)}</h2><button class="close" data-close="1">✕</button></div>
       <div class="big">${this._ring(r)}<div class="facts"><div>Mode : <b>${m ? m[0] : "inconnu"}</b></div><div>Chauffe : <b>${r.power == null ? "—" : r.power + " %"}</b></div><div>Radiateur : <b>${r.watts ? r.watts + " W" : "puissance ?"}</b></div><div>Nouvelles : <b>${r.heard == null ? "—" : "il y a " + agoTxt(r.heard)}</b></div></div></div>
-      <div class="seg off"><button>Prog.</button><button>Confort</button><button>Réduit</button><button>Hors gel</button><button>Arrêt</button></div>
+      <div class="seg off"><button>Prog.</button><button>Confort</button><button>Eco</button><button>Hors gel</button><button>Arrêt</button></div>
       <div class="step off"><button>−</button><b>${f1(r.set)} °C</b><button class="pl">+</button></div>
       <p class="note">Réglage depuis Home Assistant : bientôt, une fois la liaison radio validée.</p>
       <div class="lbl" style="margin-top:14px">Dernières 24 h</div>${ser && ser.s.length > 1 ? this._chart([ser], { h: 90, axes: false, heat: true, hours: 24 }) : '<p class="note">Pas encore de relevé pour cette pièce.</p>'}

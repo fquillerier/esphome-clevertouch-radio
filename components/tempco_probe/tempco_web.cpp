@@ -261,8 +261,9 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
   }
 #endif
   if (request->hasArg("piece_cmd")) {
-    err = p->room_command((size_t) atoi(request->arg("piece_cmd").c_str()), (float) atof(request->arg("c").c_str()),
-                          (uint8_t) atoi(request->arg("m").c_str()));
+    std::string c = request->arg("c");
+    err = p->room_command((size_t) atoi(request->arg("piece_cmd").c_str()), (uint8_t) atoi(request->arg("m").c_str()),
+                          c.empty() ? -1.0f : (float) atof(c.c_str()));
   }
   if (request->hasArg("maison"))
     err = p->house_command((uint8_t) atoi(request->arg("maison").c_str()));
