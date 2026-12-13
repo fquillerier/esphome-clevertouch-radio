@@ -122,6 +122,13 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   // Sends the setpoint and mode as a remote's report (8d), built from the last
   // report heard (same emitter/receiver if possible), twice like a remote.
   void start_command(float setpoint_c, uint8_t mode);
+  // Piloting (Accueil): the module, as the receivers' remote (its d0 ID), sends
+  // the setpoint and mode to a room's receiver, or to every room. Queued, each
+  // sent twice 0.5 s apart, 1.5 s between rooms. Returns an error, or "".
+  std::string room_command(size_t room, float setpoint_c, uint8_t mode);
+  std::string house_command(uint8_t mode);
+  // The ID the Deco/Delta receivers know the module by (d0 + the last 3 bytes).
+  uint32_t remote_id() const { return 0xd0000000 | (this->ctrl_id_ & 0x00ffffff); }
   void take_latest_link();
   void log_summary();
   void on_id_text(ProbeIdText *t, const std::string &value);
@@ -223,6 +230,14 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint8_t test_sends_{0};
   std::vector<uint8_t> test_frame_;
   std::vector<uint8_t> last_report_;  // last good 8d heard (with its length byte): command template
+  struct QueuedCmd {
+    std::vector<uint8_t> frame;
+    uint8_t sent{0};
+  };
+  std::vector<QueuedCmd> cmd_q_;
+  uint32_t cmd_last_ms_{0};
+  float comfort_c_[12]{};  // last comfort setpoint chosen per room (for the house mode)
+  void cmd_tick_();
 
   std::recursive_mutex mu_;
   FrameRing ring_{400};

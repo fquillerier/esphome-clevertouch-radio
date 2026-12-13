@@ -17,6 +17,10 @@
 #ifdef USE_UPDATE
 #include "esphome/components/update/update_entity.h"
 #endif
+#ifdef TEMPCO_OTA_HTTP
+#include "esphome/components/http_request/ota/ota_http_request.h"
+#endif
+#include "esphome/core/preferences.h"
 #include "esphome/components/web_server_base/web_server_base.h"
 
 #include "tempco_probe.h"
@@ -32,6 +36,12 @@ class TempcoWeb : public Component, public AsyncWebHandler {
   // Online update (http_request update platform): checked and installed from the app.
   void set_update(update::UpdateEntity *u) { this->update_ = u; }
 #endif
+#ifdef TEMPCO_OTA_HTTP
+  // Installs a chosen version (older ones too) from the GitHub releases.
+  void set_ota(http_request::OtaHttpRequestComponent *o) { this->ota_ = o; }
+#endif
+  void set_repo(const char *repo) { this->repo_ = repo; }
+  void loop() override;
   void set_app(const uint8_t *gz, size_t len) {
     this->app_gz_ = gz;
     this->app_len_ = len;
@@ -58,6 +68,17 @@ class TempcoWeb : public Component, public AsyncWebHandler {
 #ifdef USE_UPDATE
   update::UpdateEntity *update_{nullptr};
 #endif
+#ifdef TEMPCO_OTA_HTTP
+  http_request::OtaHttpRequestComponent *ota_{nullptr};
+#endif
+  const char *repo_{""};
+  // Installs new versions by itself (on by default; off after choosing a version).
+  bool auto_{true};
+  ESPPreferenceObject auto_pref_;
+  uint32_t auto_last_ms_{0};
+  bool installing_version_{false};
+  std::string install_error_;
+  void install_version_(const std::string &tag);
 };
 
 }  // namespace tempco_probe

@@ -55,6 +55,9 @@ struct Decoded {
   bool changed_on_device{false};
   bool has_clock{false};
   uint8_t hh{0}, mm{0}, ss{0};
+  // Deco/Delta receivers (df reports): seconds of heating, a 16-bit counter.
+  bool has_heat_s{false};
+  uint16_t heat_s{0};
 };
 Decoded decode(const std::vector<uint8_t> &p);
 // One line in French, e.g.
@@ -77,6 +80,10 @@ uint16_t c_to_f10(float c);
 // not a valid E3 frame with such a tag.
 bool build_command(const std::vector<uint8_t> &tmpl, uint32_t from, uint32_t to, uint16_t f10, uint8_t mode,
                    std::vector<uint8_t> &out);
+// A remote's report (8d) for a Deco/Delta receiver, like the bidirectional
+// remote: "8d 00 01 aa 4b <room> 8a <setpoint> <mode> 8e 0a 24 17", aa = 04 in
+// the programme modes. The 01 asks the receiver to answer with its state (df).
+std::vector<uint8_t> build_report(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode);
 // A controller ID in the E3's range, from the last two MAC bytes
 // (radiators ignore some IDs; f14fxxxx is accepted).
 uint32_t controller_id_from_mac(uint8_t mac4, uint8_t mac5);
@@ -118,6 +125,10 @@ class Registry {
     uint8_t power{0};
     // Last time the setpoint, mode or power was reported by the device itself.
     uint32_t state_ms{0};
+    // Heating-seconds counter (Deco/Delta): power = its rise over the time.
+    bool has_heat{false};
+    uint16_t heat_s{0};
+    uint32_t heat_ms{0};
   };
   const std::map<uint32_t, Dev> &devices() const { return this->devs_; }
 

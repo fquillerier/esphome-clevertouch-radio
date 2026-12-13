@@ -1,5 +1,6 @@
 #include "tempco_web.h"
 
+#include <cctype>
 #include <cstdlib>
 
 #include "esphome/core/application.h"
@@ -23,7 +24,64 @@ namespace tempco_probe {
 
 static const char *const TAG = "tempco_web";
 
+// "1.2.10" > "1.2.9": numeric parts, left to right.
+static bool newer(const std::string &a, const std::string &b) {
+  size_t i = 0, j = 0;
+  while (i < a.size() || j < b.size()) {
+    long x = 0, y = 0;
+    while (i < a.size() && a[i] != '.')
+      x = x * 10 + (isdigit((unsigned char) a[i]) ? a[i] - '0' : 0), i++;
+    while (j < b.size() && b[j] != '.')
+      y = y * 10 + (isdigit((unsigned char) b[j]) ? b[j] - '0' : 0), j++;
+    if (x != y)
+      return x > y;
+    i++;
+    j++;
+  }
+  return false;
+}
+
+void TempcoWeb::loop() {
+#ifdef USE_UPDATE
+  // Automatic install: once a newer version is known, 3 min after boot at the
+  // earliest, checked every minute.
+  uint32_t now = millis();
+  if (!this->auto_ || this->update_ == nullptr || now < 180000 || now - this->auto_last_ms_ < 60000)
+    return;
+  this->auto_last_ms_ = now;
+  const auto &u = this->update_->update_info;
+  if (this->update_->state == update::UPDATE_STATE_AVAILABLE && newer(u.latest_version, u.current_version)) {
+    ESP_LOGI(TAG, "mise à jour automatique : %s -> %s", u.current_version.c_str(), u.latest_version.c_str());
+    this->update_->perform(false);
+  }
+#endif
+}
+
+void TempcoWeb::install_version_(const std::string &tag) {
+#ifdef TEMPCO_OTA_HTTP
+  if (this->ota_ == nullptr || this->installing_version_)
+    return;
+  std::string base = std::string("https://github.com/") + this->repo_ + "/releases/download/" + tag + "/";
+  this->installing_version_ = true;
+  this->install_error_.clear();
+  // A chosen version stays: no automatic install back to the latest one.
+  this->auto_ = false;
+  this->auto_pref_.save(&this->auto_);
+  this->ota_->set_md5("");
+  this->ota_->set_md5_url(base + "ecoute-radiateurs-mise-a-jour.md5");
+  this->ota_->set_url(base + "ecoute-radiateurs-mise-a-jour.bin");
+  ESP_LOGI(TAG, "installation de la version %s", tag.c_str());
+  this->ota_->flash();
+  // Back here only if it failed (success restarts the module).
+  this->installing_version_ = false;
+  this->install_error_ = "l'installation de " + tag + " a échoué (voir le journal)";
+#endif
+}
+
 void TempcoWeb::setup() {
+  this->auto_pref_ = global_preferences->make_preference<bool>(fnv1_hash("tempco_maj_auto"));
+  if (!this->auto_pref_.load(&this->auto_))
+    this->auto_ = true;
 #ifdef ESPHOME_PROJECT_VERSION
   this->probe_->set_version(ESPHOME_PROJECT_VERSION);
 #endif
@@ -91,7 +149,13 @@ std::string TempcoWeb::module_json_() {
     j += ",\"maj\":{\"etat\":" + std::to_string((int) this->update_->state) +
          ",\"actuelle\":" + json_str(u.current_version) + ",\"derniere\":" + json_str(u.latest_version) +
          ",\"resume\":" + json_str(u.summary) + ",\"lien\":" + json_str(u.release_url) + ",\"progression\":" + prog +
-         "}";
+         ",\"auto\":" + (this->auto_ ? "true" : "false") + ",\"depot\":" + json_str(this->repo_) + ",\"choix\":" +
+#ifdef TEMPCO_OTA_HTTP
+         std::string(this->ota_ != nullptr ? "true" : "false") +
+#else
+         std::string("false") +
+#endif
+         ",\"erreur\":" + json_str(this->install_error_) + "}";
   }
 #endif
   return j + "}";
@@ -170,6 +234,20 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
     this->defer([p]() { p->start_poll(); });
   if (request->hasArg("rejouer"))
     this->defer([p]() { p->start_replay(); });
+  if (request->hasArg("maj_auto")) {
+    this->auto_ = request->arg("maj_auto") == "1";
+    this->auto_pref_.save(&this->auto_);
+  }
+  if (request->hasArg("maj_version")) {
+    std::string tag = request->arg("maj_version");
+    bool ok = tag.size() >= 2 && tag.size() <= 16 && tag[0] == 'v';
+    for (char c : tag)
+      ok &= isalnum((unsigned char) c) || c == '.' || c == '-';
+    if (!ok)
+      err = "version invalide";
+    else
+      this->defer([this, tag]() { this->install_version_(tag); });
+  }
 #ifdef USE_UPDATE
   if (request->hasArg("maj") && this->update_ != nullptr) {
     bool install = request->arg("maj") == "installer";
@@ -182,6 +260,12 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
     });
   }
 #endif
+  if (request->hasArg("piece_cmd")) {
+    err = p->room_command((size_t) atoi(request->arg("piece_cmd").c_str()), (float) atof(request->arg("c").c_str()),
+                          (uint8_t) atoi(request->arg("m").c_str()));
+  }
+  if (request->hasArg("maison"))
+    err = p->house_command((uint8_t) atoi(request->arg("maison").c_str()));
   if (request->hasArg("consigne")) {
     float c = atof(request->arg("consigne").c_str());
     uint8_t m = (uint8_t) atoi(request->arg("mode").c_str());

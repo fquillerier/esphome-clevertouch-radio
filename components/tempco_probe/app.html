@@ -87,6 +87,9 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .list{background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden}
 .list a{display:flex;justify-content:space-between;align-items:center;padding:15px 16px;border-bottom:1px solid var(--line);font-weight:600;color:var(--text);text-decoration:none;gap:10px;cursor:pointer}
 .list a:last-child{border:0}.list a span{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upd{text-align:center}.upd.av{border:2px solid var(--accent)}.uicon{width:64px;height:64px;border-radius:50%;background:var(--accent-bg);color:var(--accent);font-size:30px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:4px auto 10px}.upd.av .uicon{background:var(--accent);color:#fff}
+.upd h3{margin:0 0 4px;font-size:19px}.uver{font-size:40px;font-weight:700;letter-spacing:-.02em;line-height:1.15}.unotes{text-align:left;font-size:14px;color:var(--text);border-top:1px solid var(--line);margin:12px 0;padding-top:10px;max-height:260px;overflow:auto}.unotes:empty{display:none}.unotes ul{margin:0;padding-left:18px}.unotes li{margin:3px 0}
+.btn.wide{width:100%;margin-top:10px;min-height:48px}.ver{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);gap:10px}.ver:last-child{border:0}.ver small{color:var(--muted);display:block}
 .list a span.g{color:var(--ok)}.w{color:var(--warm);font-weight:600}.list a.dis{color:var(--muted);cursor:default}
 .back{display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-weight:600;margin:0 0 12px;cursor:pointer;border:0;background:none;font:inherit;font-size:15px;padding:0}
 .form{display:grid;gap:10px}
@@ -155,9 +158,9 @@ dialog .row{justify-content:flex-end;margin-top:12px}
         <div><b id="heating">—</b><small>chauffent</small></div>
         <div><b id="kw">—</b><small>en ce moment</small></div>
       </div>
-      <div class="lbl">Mode de la maison <span class="m">bientôt</span></div>
-      <div class="seg off"><button class="sel">Programmes</button><button>Confort</button><button>Réduit</button><button>Absence</button></div>
-      <div class="next"><span>Le pilotage arrive une fois la liaison radio validée (Plus › Dépannage).</span></div>
+      <div class="lbl">Mode de la maison <span class="m" id="hm-st"></span></div>
+      <div class="seg" id="hmode"><button data-m="0">Confort</button><button data-m="3">Réduit</button><button data-m="2">Absence</button><button data-m="1">Arrêt</button></div>
+      <div class="next"><span id="hm-txt">Envoie le mode à tous les radiateurs (Absence = hors gel 7 °C, Réduit = 16 °C).</span></div>
     </div>
     <div class="lbl" style="margin:16px 4px 10px">Pièces <span class="m">touchez une pièce</span></div>
     <div class="grid" id="rooms"></div>
@@ -243,12 +246,18 @@ dialog .row{justify-content:flex-end;margin-top:12px}
   <!-- Plus › Mise à jour -->
   <section class="view" id="v-maj">
     <button class="back" data-go="plus">‹ Plus</button>
-    <div class="card"><div class="lbl">Version installée <span id="m-ver">—</span></div>
-      <div class="lbl" style="margin-top:6px">Sur GitHub <span id="u-last">—</span></div>
-      <p class="note" id="u-txt" style="margin-top:0">Le module vérifie toutes les 6 heures si une nouvelle version est publiée.</p>
+    <div class="card upd" id="u-card">
+      <div class="uicon" id="u-icon">↑</div>
+      <h3 id="u-head">Mise à jour</h3>
+      <div class="uver" id="u-big">—</div>
+      <div class="note" id="m-ver" style="margin:0">Installée : —</div>
+      <div class="unotes" id="u-notes"></div>
       <div class="prog" id="u-progw" style="display:none"><i id="u-prog"></i></div>
-      <div class="row"><button class="btn" id="u-check">Rechercher une mise à jour</button><button class="btn p" id="u-inst" style="display:none">Installer</button></div>
+      <button class="btn p wide" id="u-inst" style="display:none">Installer</button>
+      <button class="btn wide" id="u-check">Rechercher maintenant</button>
+      <div class="row" style="justify-content:space-between;margin-top:14px;text-align:left"><span><b style="font-weight:600">Installer automatiquement</b><br><span class="note" style="margin:0">les nouvelles versions, dès qu'elles sont publiées</span></span><label class="sw"><input type="checkbox" id="u-auto"><span></span></label></div>
     </div>
+    <div class="card"><div class="lbl" id="u-oldh" style="cursor:pointer;margin:0">Revenir à une autre version <span>›</span></div><div id="u-old" style="display:none;margin-top:10px"></div></div>
     <div class="card"><div class="lbl">Installation manuelle</div>
       <p class="note" style="margin-top:0">Sans accès à GitHub depuis le module : téléchargez <b>ecoute-radiateurs-mise-a-jour.bin</b> dans le dépôt GitHub, rubrique Releases, puis envoyez-le ici.</p>
       <div class="form" style="margin-top:12px">
@@ -405,7 +414,7 @@ const COLORS=["#0f6b5f","#c2561f","#2563c9","#7a4cc2","#d4a017","#c2362c","#1f8a
 const MODE={0:["Confort","comfort"],1:["Arrêt","off"],2:["Hors gel","frost"],3:["Réduit","eco"],4:["Minuterie","comfort"],8:["Prog. · Confort","comfort"],11:["Prog. · Réduit","eco"],16:["Manuel","comfort"]};
 const modeOf=m=>m==null?null:(MODE[m]||["Mode "+m,""]);
 const CMD={"19":"demande de rapport","df":"rapport d'état","45":"consigne envoyée","01":"accusé","00":"appairage"};
-const S={st:null,clock:0,frames:[],marks:[],seq:0,paused:false,filter:"all",dev:null,raw:false,prev:{},view:"home",hist:null,hroom:"all",hh:24,histAt:0,dtab:"ecoute",editIdx:-1,online:false};
+const S={pend:{},comfort:{},st:null,clock:0,frames:[],marks:[],seq:0,paused:false,filter:"all",dev:null,raw:false,prev:{},view:"home",hist:null,hroom:"all",hh:24,histAt:0,dtab:"ecoute",editIdx:-1,online:false};
 function toast(m){const t=$("toast");t.textContent=m;t.classList.add("v");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("v"),2200)}
 // module millis -> local time
 function at(ms){return Date.now()-((S.st?S.st.now:0)+(Date.now()-S.clock)-ms)}
@@ -427,7 +436,7 @@ const TAB_OF={secu:"plus",alertes:"plus",home:"home",hist:"hist",plus:"plus",pie
 function show(v){S.view=v;document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));
   document.querySelectorAll(".tabs a").forEach(a=>a.classList.toggle("on",a.dataset.tab===TAB_OF[v]));
   $("main").classList.toggle("wide",v==="dep");scrollTo(0,0);
-  if(v==="hist")loadHist(true);if(v==="dep")renderWin(true);if(v==="module"&&S.st)$("mo-title").value=S.st.title;renderAll()}
+  if(v==="hist")loadHist(true);if(v==="dep")renderWin(true);if(v==="maj")loadRel(false);if(v==="module"&&S.st)$("mo-title").value=S.st.title;renderAll()}
 document.querySelectorAll(".tabs a").forEach(a=>a.onclick=()=>show(a.dataset.tab));
 document.addEventListener("click",e=>{const g=e.target.closest("[data-go]");if(g)show(g.dataset.go)});
 
@@ -454,7 +463,7 @@ function renderAll(){
   $("conn").textContent=S.online?(S.paused&&S.view==="dep"?"en pause":"Connecté · "+tstr(Date.now())):"module injoignable";
   if(!st)return;
   $("title").textContent=S.view==="dep"?"Dépannage":st.title;document.title=st.title;
-  renderHome();renderPlus();
+  renderHome();renderPlus();if(sheetRoom!=null)renderSheet();
   if(S.view==="dep")renderDep();
   if(S.view==="pieces")renderPieces();
 }
@@ -488,7 +497,16 @@ function renderHome(){
     return '<div class="room'+(s.stale&&r.ms!=null?" stale":"")+'" data-room="'+i+'"><div class="n">'+esc(r.name)+'</div><div class="ic">'+(s.heat?"🔥":"")+"</div>"+t+
       (m?'<span class="mchip '+m[1]+'">'+m[0]+"</span>":"")+'<div class="bar"><i style="width:'+(r.power||0)+'%"></i></div></div>'}).join("")+
     '<div class="room add" data-go="pieces">＋<br>Ajouter une pièce</div>';
+  renderHouse();
 }
+function houseMode(){const ms=S.st.rooms.filter(r=>r.rx&&r.mode!=null).map(r=>r.mode);return ms.length&&ms.every(m=>m===ms[0])?ms[0]:null}
+function renderHouse(){const m=houseMode(),st=S.st;
+  [...$("hmode").children].forEach(b=>b.classList.toggle("sel",m!=null&&+b.dataset.m===m));
+  $("hmode").classList.toggle("off",!st.tx||!st.rooms.some(r=>r.rx));
+  $("hm-st").textContent=st.pending?"envoi…":m==null&&st.rooms.some(r=>r.mode!=null)?"mixte":"";
+  if(!st.tx)$("hm-txt").textContent="Émission désactivée : Plus › Dépannage › Tests et appairage.";}
+$("hmode").onclick=e=>{const b=e.target.closest("[data-m]");if(!b)return;const lab=b.textContent;
+  if(confirm("Passer toute la maison en « "+lab+" » ?"))act("maison="+b.dataset.m,"Envoi à tous les radiateurs…")};
 $("rooms").onclick=e=>{const d=e.target.closest("[data-room]");if(d)openRoom(+d.dataset.room)};
 function ring(r){const C=2*Math.PI*48,lo=r.set!=null?r.set-6:10,pct=r.temp==null?0:Math.min(1,Math.max(0,(r.temp-lo)/((r.set!=null?r.set:22)-lo)));
   return '<div class="ring"><svg viewBox="0 0 118 118"><circle class="tr" cx="59" cy="59" r="48"/><circle class="ar'+(r.power>0?" heat":"")+'" cx="59" cy="59" r="48" stroke-dasharray="'+(C*pct)+" "+C+'"/></svg><div class="v"><b>'+f1(r.temp)+'°</b><small>'+(r.set!=null?"sur "+f1(r.set)+"°":"consigne ?")+"</small></div></div>"}
@@ -501,13 +519,29 @@ function renderSheet(){
   const hs=S.hist&&S.hist.rooms.find(x=>x.i===sheetRoom);
   $("sheet").innerHTML='<div class="grab"></div><div class="sh"><h2>'+esc(r.name)+'</h2><button class="close" id="shx">✕</button></div>'+
    '<div class="big">'+ring(r)+'<div class="facts"><div>Mode : <b>'+(m?m[0]:"inconnu")+'</b></div><div>Chauffe : <b>'+(r.power==null?"—":r.power+" %")+'</b></div><div>Radiateur : <b>'+(r.watts?r.watts+" W":"puissance ?")+'</b></div><div>Nouvelles : <b>'+(r.ms==null?"jamais":"il y a "+agoTxt(r.ms))+"</b></div></div></div>"+
-   '<div class="seg off"><button>Prog.</button><button>Confort</button><button>Réduit</button><button>Hors gel</button><button>Arrêt</button></div>'+
-   '<div class="step off"><button>−</button><b>'+f1(r.set)+' °C</b><button class="pl">+</button></div>'+
-   '<p class="note">Réglage depuis l\'application : bientôt, une fois la liaison radio validée.</p>'+
+   (r.rx?'<div class="seg" id="shm">'+[[0,"Confort"],[3,"Réduit"],[2,"Hors gel"],[1,"Arrêt"]].map(x=>'<button data-m="'+x[0]+'"'+(curMode(r)===x[0]?' class="sel"':"")+">"+x[1]+"</button>").join("")+"</div>"+
+   '<div class="step'+(curMode(r)===0||curMode(r)===3?"":" off")+'"><button id="shmin">−</button><b id="shset">'+f1(want(r).c)+' °C</b><button class="pl" id="shpl">+</button></div>'+
+   '<p class="note" id="shnote">'+sheetNote(r)+"</p>"
+   :'<p class="note">Associez un radiateur à cette pièce pour la piloter (Configurer la pièce).</p>')+
    '<div class="lbl" style="margin-top:14px">Dernières 24 h</div>'+(hs&&hs.s.length>1?chart([{r,i:sheetRoom,h:hs}],{h:90,axes:false,heat:true,hours:24}):'<p class="note">Pas encore de relevé pour cette pièce.</p>')+
    '<div class="lnk" id="shh"><span>Voir l\'historique</span><span>›</span></div><div class="lnk" id="she"><span>Configurer la pièce</span><span>›</span></div>';
+  if(r.rx){$("shm").onclick=e=>{const b=e.target.closest("[data-m]");if(!b)return;const m=+b.dataset.m;
+      const c=m===2?7:m===1?7:m===3?(r.mode===3&&r.set!=null?r.set:16):(S.comfort[sheetRoom]||(r.mode===0&&r.set!=null?r.set:19));sendRoom(sheetRoom,c,m)};
+    const stp=d=>{const w=want(r);if(w.m!==0&&w.m!==3)return;const c=Math.min(30,Math.max(5,Math.round((w.c+d)*2)/2));S.pend[sheetRoom]={c,m:w.m,t:Date.now()};
+      $("shset").textContent=f1(c)+" °C";clearTimeout(S.stepT);S.stepT=setTimeout(()=>sendRoom(sheetRoom,c,w.m),1200)};
+    $("shmin").onclick=()=>stp(-0.5);$("shpl").onclick=()=>stp(0.5)}
   $("shx").onclick=closeSheet;$("shh").onclick=()=>{closeSheet();S.hroom=sheetRoom;show("hist")};$("she").onclick=()=>{closeSheet();editRoom(sheetRoom)};
 }
+// Order sent and not yet confirmed by the radiator: shown instead of its state.
+function want(r){const i=S.st.rooms.indexOf(r),p=S.pend[i];if(p&&Date.now()-p.t<240000&&!(r.set===p.c&&r.mode===p.m))return p;
+  return{c:r.set!=null?r.set:19,m:r.mode}}
+function curMode(r){return want(r).m}
+function sheetNote(r){const i=S.st.rooms.indexOf(r),p=S.pend[i];
+  if(!S.st.tx)return"Émission désactivée : Plus › Dépannage › Tests et appairage.";
+  if(p&&Date.now()-p.t<240000&&!(r.set===p.c&&r.mode===p.m))return"Envoyé : en attente de la confirmation du radiateur…";
+  return r.ms==null?"Le radiateur ne s'est pas encore manifesté.":"Confirmé par le radiateur il y a "+agoTxt(r.ms)+"."}
+async function sendRoom(i,c,m){S.pend[i]={c,m,t:Date.now()};if(m===0)S.comfort[i]=c;renderSheet();
+  if(!await act("piece_cmd="+i+"&c="+c+"&m="+m,"Envoyé au radiateur"))delete S.pend[i];renderSheet()}
 function closeSheet(){$("sheet").classList.remove("on");$("scrim").classList.remove("on");sheetRoom=null}
 $("scrim").onclick=closeSheet;
 
@@ -582,17 +616,7 @@ function renderPlus(){
   $("p-rooms").textContent=plural(st.rooms.length,"pièce")+" ›";
   $("p-net").textContent=(m.wifi?m.wifi.ip:"—")+" ›";
   $("p-ver").textContent=(st.version||"—")+" ›";
-  $("m-ver").textContent=st.version||"—";
-  const u=m.maj;
-  if(!u){$("u-last").textContent="non disponible";$("u-check").disabled=true}
-  else{const avail=u.etat===2,inst=u.etat===3;
-    $("u-last").innerHTML=u.derniere?(avail?'<span class="w">'+esc(u.derniere)+" disponible</span>":esc(u.derniere)):"—";
-    $("p-ver").innerHTML=avail?'<span class="w">'+esc(st.version||"")+" → "+esc(u.derniere)+" ›</span>":(st.version||"—")+" ›";
-    $("u-txt").innerHTML=inst?"Installation en cours : ne coupez pas le courant. Le module redémarre tout seul."
-      :avail?(u.resume?esc(u.resume)+"<br>":"")+(u.lien?'<a href="'+esc(u.lien)+'" target="_blank" rel="noopener">Notes de version</a>':"")
-      :u.etat===1?"Le module est à jour.":"Pas encore de réponse de GitHub (le module vérifie toutes les 6 heures).";
-    $("u-inst").style.display=avail?"":"none";$("u-inst").textContent="Installer la "+(u.derniere||"");$("u-inst").disabled=inst;
-    $("u-progw").style.display=inst?"":"none";$("u-prog").style.width=(u.progression||0)+"%";$("u-check").disabled=inst}
+  renderMaj();
   const mq=st.mqtt||{};$("ha-st").textContent=!mq.enabled?"désactivé":mq.connected?"connecté":"non connecté";
   $("p-ha").innerHTML=!mq.enabled?"Désactivé ›":mq.connected?'<span class="g">Connecté ›</span>':"Non connecté ›";
   if(S.view!=="ha"||!S.mqInit){$("mq-on").checked=mq.enabled;$("mq-host").value=mq.host||"";$("mq-port").value=mq.port||8883;$("mq-user").value=mq.user||"";$("mq-pass").placeholder=mq.has_pass?"inchangé":"";if(S.view==="ha")S.mqInit=true}
@@ -618,8 +642,34 @@ $("mo-reboot").onclick=()=>{if(confirm("Redémarrer le module ? L'historique et 
 $("w-save").onclick=async()=>{const s=$("w-ssid").value.trim();if(!s){toast("Nom du réseau manquant");return}
   if(!confirm("Rejoindre « "+s+" » ? La page va perdre la connexion."))return;
   try{const r=await api("/api/wifi?ssid="+encodeURIComponent(s)+"&psk="+encodeURIComponent($("w-psk").value),{method:"POST"});toast(r.ok?"Connexion au nouveau réseau…":r.error)}catch(e){toast("Module injoignable")}};
-$("u-check").onclick=()=>act("maj=verifier","Recherche sur GitHub…");
-$("u-inst").onclick=()=>{if(confirm("Installer la "+((S.st.module.maj||{}).derniere||"")+" ? Le module redémarre ensuite (environ 1 min)."))act("maj=installer","Téléchargement depuis GitHub…")};
+// ---------- Mise à jour (comme le spa : GitHub, automatique, retour à une version antérieure)
+function md(t){return"<ul>"+esc(t||"").split(/\n/).map(l=>l.replace(/\r/g,"")).reduce((a,l)=>{if(/^\s*- /.test(l))a.push(l.replace(/^\s*- /,""));else if(a.length&&l.trim()&&!/^[A-Z#]/.test(l.trim()))a[a.length-1]+=" "+l.trim();return a},[])
+  .map(l=>"<li>"+l.replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`(.+?)`/g,"<code>$1</code>")+"</li>").join("")+"</ul>"}
+async function loadRel(force){const u=(S.st&&S.st.module&&S.st.module.maj)||{};if(!u.depot||(S.rel&&!force))return;
+  try{const r=await fetch("https://api.github.com/repos/"+u.depot+"/releases?per_page=30");if(!r.ok)throw 0;
+    S.rel=(await r.json()).filter(x=>/^v\d/.test(x.tag_name)&&!x.draft&&!x.prerelease);renderMaj()}catch(e){S.rel=S.rel||[]}}
+function renderMaj(){const st=S.st;if(!st)return;const m=st.module||{},u=m.maj,cur=st.version||"—";
+  $("m-ver").textContent="Installée : "+cur;
+  if(!u){$("u-head").textContent="Version installée";$("u-big").textContent=cur;$("u-check").disabled=true;$("p-ver").textContent=cur+" ›";return}
+  const avail=u.etat===2&&u.derniere&&u.derniere!==cur,inst=u.etat===3;
+  $("u-card").classList.toggle("av",avail);$("u-icon").textContent=avail?"↑":"✓";
+  $("u-head").textContent=inst?"Installation en cours…":avail?"Nouvelle version disponible":u.etat===1?"Le module est à jour":"Version installée";
+  $("u-big").textContent=avail||inst?u.derniere:cur;
+  const rel=(S.rel||[]).find(x=>x.tag_name==="v"+(avail?u.derniere:cur));
+  $("u-notes").innerHTML=inst?"Ne coupez pas le courant : le module redémarre tout seul.":rel?md(rel.body.split(/\n\s*\n(?=Première installation)/)[0]):(avail&&u.resume?esc(u.resume):"");
+  $("u-inst").style.display=avail?"":"none";$("u-inst").textContent="Installer la version "+(u.derniere||"");$("u-inst").disabled=inst;
+  $("u-progw").style.display=inst?"":"none";$("u-prog").style.width=(u.progression||0)+"%";$("u-check").disabled=inst;
+  $("u-auto").checked=!!u.auto;
+  $("p-ver").innerHTML=avail?'<span class="w">'+esc(cur)+" → "+esc(u.derniere)+" ›</span>":esc(cur)+" ›";
+  if(u.erreur)$("u-notes").innerHTML='<span style="color:var(--bad)">'+esc(u.erreur)+"</span>";
+  const old=(S.rel||[]).filter(x=>x.tag_name!=="v"+cur);
+  $("u-old").innerHTML=!u.choix?'<p class="note" style="margin:0">Non disponible sur ce firmware.</p>':!S.rel?'<p class="note" style="margin:0">Chargement de la liste…</p>':old.length?old.map(x=>'<div class="ver"><div><b>'+esc(x.tag_name.slice(1))+"</b><small>"+new Date(x.published_at).toLocaleDateString("fr-FR")+'</small></div><button class="sbtn" data-v="'+esc(x.tag_name)+'">Installer</button></div>').join(""):'<p class="note" style="margin:0">Aucune autre version publiée.</p>'}
+$("u-check").onclick=()=>{loadRel(true);act("maj=verifier","Recherche sur GitHub…")};
+$("u-inst").onclick=()=>{if(confirm("Installer la version "+((S.st.module.maj||{}).derniere||"")+" ? Le module redémarre ensuite (environ 1 min)."))act("maj=installer","Téléchargement depuis GitHub…")};
+$("u-auto").onchange=e=>act("maj_auto="+(e.target.checked?1:0),e.target.checked?"Mises à jour automatiques":"Mises à jour à la demande");
+$("u-oldh").onclick=()=>{const o=$("u-old");o.style.display=o.style.display==="none"?"":"none";if(o.style.display==="")loadRel(false)};
+$("u-old").onclick=e=>{const b=e.target.closest("[data-v]");if(!b)return;
+  if(confirm("Installer la version "+b.dataset.v.slice(1)+" ? L'installation automatique sera désactivée pour garder cette version. Le module redémarre ensuite."))act("maj_version="+encodeURIComponent(b.dataset.v),"Téléchargement de la "+b.dataset.v+"…")};
 $("m-file").onchange=()=>{$("m-send").disabled=!$("m-file").files.length};
 $("m-send").onclick=()=>{const f=$("m-file").files[0];if(!f)return;
   if(!/\.bin$/i.test(f.name)){toast("Choisissez un fichier .bin");return}
@@ -661,15 +711,16 @@ function renderDep(){const st=S.st;
   $("tx").checked=st.tx;$("poll").disabled=$("replay").disabled=$("cmd").disabled=!st.tx||st.testing;
   if(document.activeElement!==$("idE"))$("idE").value=st.emitter;if(document.activeElement!==$("idR"))$("idR").value=st.target;
   $("res").textContent=st.result||"Aucun test lancé.";
-  $("pa-ctrl").textContent=st.ctrl||"—";$("pa-corr").textContent=st.corr==null?"pas encore mesurée":(st.corr>0?"+":"")+f1(st.corr)+" kHz";
+  $("pa-ctrl").textContent=st.module_id?st.module_id+" (E3 : "+st.ctrl+")":(st.ctrl||"—");$("pa-corr").textContent=st.corr==null?"pas encore mesurée":(st.corr>0?"+":"")+f1(st.corr)+" kHz";
   const pairing=st.pairing>0;$("pa-go").disabled=!st.tx||pairing||st.testing;$("pa-stop").style.display=pairing?"":"none";
   $("pa-go").textContent=st.pairing===1?"Appel en cours… "+st.pair_left+" s":st.pairing===2?"Radiateur en cours d'appairage…":"Lancer l'appairage";
   const pr=/^Appairage/.test(st.result||"");$("pa-res").style.display=pr?"":"none";$("pa-res").textContent=st.result||"";
   const known=st.paired&&!st.rooms.some(r=>r.rx===st.paired);$("pa-ok").style.display=known?"":"none";
   $("ndev").textContent="("+st.devices.length+")";
   const devs=st.devices.slice().sort((a,b)=>b.ms-a.ms);
-  $("devs").innerHTML=devs.length?devs.map(d=>{const role=roleOf(d),nm=d.name;
-    return '<div class="dev" data-id="'+d.id+'" style="cursor:pointer'+(S.dev===d.id?";background:var(--seg);border-radius:12px;padding-left:6px":"")+'"><div class="icn">'+(role==="rx"?"♨":role==="tx"?"⌨":"?")+'</div><div class="mn"><div class="nm">'+esc(nm||(role==="rx"?"récepteur (radiateur)":role==="tx"?"télécommande / centrale":"rôle inconnu"))+"<i>"+d.id+'</i></div><div class="sub">vers '+esc(nameOf(d.to)||d.to)+" · "+plural(d.count,"trame")+" · "+bars(d.rssi)+Math.round(d.rssi)+" dBm · il y a "+agoTxt(d.ms)+(d.room!=null?" · "+f1(d.room)+" °C":"")+'</div><div class="row" style="margin-top:6px"><button class="sbtn" data-name="'+d.id+'">Nommer</button>'+(role!=="?"?'<button class="sbtn" data-mk="'+d.id+'">Créer une pièce</button>':"")+"</div></div></div>"}).join(""):'<div class="empty">Rien entendu pour l\'instant.<br>Changez la consigne sur une télécommande.</div>';
+  const me=st.module_id?'<div class="dev"><div class="icn">📡</div><div class="mn"><div class="nm">'+esc(nameOf(st.module_id)||"Ce module")+"<i>"+st.module_id+'</i></div><div class="sub">le module, vu par les radiateurs comme leur télécommande · E3 : '+esc(st.ctrl||"")+'</div><div class="row" style="margin-top:6px"><button class="sbtn" data-name="'+st.module_id+'">Nommer</button></div></div></div>':"";
+  $("devs").innerHTML=me+(devs.length?devs.map(d=>{const role=roleOf(d),nm=d.name;
+    return '<div class="dev" data-id="'+d.id+'" style="cursor:pointer'+(S.dev===d.id?";background:var(--seg);border-radius:12px;padding-left:6px":"")+'"><div class="icn">'+(role==="rx"?"♨":role==="tx"?"⌨":"?")+'</div><div class="mn"><div class="nm">'+esc(nm||(role==="rx"?"récepteur (radiateur)":role==="tx"?"télécommande / centrale":"rôle inconnu"))+"<i>"+d.id+'</i></div><div class="sub">vers '+esc(nameOf(d.to)||d.to)+" · "+plural(d.count,"trame")+" · "+bars(d.rssi)+Math.round(d.rssi)+" dBm · il y a "+agoTxt(d.ms)+(d.room!=null?" · "+f1(d.room)+" °C":"")+'</div><div class="row" style="margin-top:6px"><button class="sbtn" data-name="'+d.id+'">Nommer</button>'+(role!=="?"?'<button class="sbtn" data-mk="'+d.id+'">Créer une pièce</button>':"")+"</div></div></div>"}).join(""):'<div class="empty">Rien entendu pour l\'instant.<br>Changez la consigne sur une télécommande.</div>');
 }
 $("preset").onchange=e=>act("preset="+e.target.value,"Réglage radio changé");
 $("crc").onchange=e=>act("crc="+(e.target.checked?1:0));
@@ -712,7 +763,7 @@ $("bp").onclick=()=>{S.paused=!S.paused;$("bp").classList.toggle("on",S.paused);
 $("bm").onclick=()=>ask("Ajouter un repère","Notez ce que vous venez de faire : il apparaîtra dans la fenêtre et dans l'export.","",v=>{if(v){S.marks.push({t:Date.now(),txt:v});renderWin(true)}});
 $("bx").onclick=()=>{if(confirm("Effacer la fenêtre et les repères ? Pensez à exporter avant.")){S.frames=[];S.marks=[];S.prev={};renderWin(true)}};
 function exportText(){const st=S.st||{};
-  const L=["# Écoute radiateurs — export du "+new Date().toLocaleString("fr-FR"),"# Version "+(st.version||"?")+" · réglage radio : "+((st.presets||[])[st.preset]||"?")+" · filtre CRC "+(st.crc?"activé":"désactivé"),"# "+plural(S.frames.length,"trame")+", "+plural(S.marks.length,"repère"),"# Module : "+(st.ctrl||"?")+" (aussi D0"+(st.ctrl||"??").slice(2)+") · émission "+(st.tx?"autorisée":"interdite")+" · test : "+(st.result||"aucun"),""];
+  const L=["# Écoute radiateurs — export du "+new Date().toLocaleString("fr-FR"),"# Version "+(st.version||"?")+" · réglage radio : "+((st.presets||[])[st.preset]||"?")+" · filtre CRC "+(st.crc?"activé":"désactivé"),"# "+plural(S.frames.length,"trame")+", "+plural(S.marks.length,"repère"),"# Module : "+(st.module_id||"?")+" (E3 : "+(st.ctrl||"?")+") · émission "+(st.tx?"autorisée":"interdite")+" · test : "+(st.result||"aucun"),""];
   if(st.devices&&st.devices.length){L.push("## Appareils entendus");st.devices.forEach(v=>L.push("- "+v.id+(v.name?" ("+v.name+")":"")+" -> "+v.to+" : "+plural(v.count,"trame")+", "+Math.round(v.rssi)+" dBm, écart "+v.foff+" kHz, commandes "+v.cmds.join(",")+(v.room!=null?", pièce "+v.room+" °C":"")+(v.set!=null?", consigne "+v.set+" °C (mode "+v.mode+")":"")+(v.power!=null?", chauffe "+v.power+" %":"")));L.push("")}
   if(st.rooms&&st.rooms.length){L.push("## Pièces");st.rooms.forEach(r=>L.push("- "+r.name+" : radiateur "+(r.rx||"?")+", télécommande "+(r.tx||"—")+", "+(r.watts||"?")+" W"));L.push("")}
   L.push("## Trames (heure | signal | écart | octets | lecture)");
@@ -726,7 +777,7 @@ $("bs").onclick=async()=>{const f=new File([exportText()],fileName(),{type:"text
 window.addEventListener("beforeunload",e=>{if(S.frames.length&&S.view==="dep"){e.preventDefault();e.returnValue=""}});
 
 // ---------- démo (?demo) : un module fictif
-const D={t0:Date.now(),seq:0,frames:[],tx:false,preset:0,crc:true,result:"",e:"",r:"",title:"Chauffage maison",interval:10,
+const D={t0:Date.now(),seq:0,frames:[],tx:true,preset:0,crc:true,result:"",e:"",r:"",title:"Chauffage maison",interval:10,
   names:{"F14F8B6C":"Télécommande salon"},rooms:[{name:"Salon",watts:1500,rx:"F11A6571",tx:"F14F8B6C"},{name:"Chambre 2",watts:750,rx:"F12207B4",tx:"F14F9C21"},{name:"Bureau",watts:1000,rx:"F1300009",tx:""}]};
 function dms(){return Date.now()-D.t0+3600000*30}
 function dpush(r,f,h,d,e){D.seq++;D.frames.push({n:D.seq,ms:dms(),r,f,h,d,e})}
@@ -747,8 +798,8 @@ function demo(path){
   const ms=dms(),dev=(id,to,c,r,cmds,room,set,mode,power,ago)=>({id,to,name:D.names[id]||(D.rooms.find(x=>x.rx===id)?"Radiateur "+D.rooms.find(x=>x.rx===id).name:""),count:c,rssi:r,foff:12.1,cmds,room,set,mode,power,ms:ms-ago*1000});
   const devices=[dev("F11A6571","F14F8B6C",14,-56,["df","01"],20.8,21,8,100,40),dev("F14F8B6C","F11A6571",3,-62,["45"],20.4,21,8,0,300),dev("F12207B4","F14F9C21",9,-79,["df","01"],15.2,7,2,0,95),dev("F14F9C21","F12207B4",2,-74,["45"],19.1,17,3,0,1200)];
   const room=r=>{const d=devices.find(x=>x.id===r.rx);return Object.assign({},r,{temp:d?d.room:null,set:d?d.set:null,mode:d?d.mode:null,power:d?d.power:null,ms:d?d.ms:null,rssi:d?d.rssi:null,silent:!d&&!!r.rx,cold:!!d&&d.room<(D.cold||5)})};
-  return Promise.resolve({now:ms,version:"0.2.0",title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
-    devices,rooms:D.rooms.map(room),names:D.names,module:{name:"ecoute-radiateurs",uptime:108000,heap:118000,wifi:{ssid:"Maison",rssi:-58,ip:"192.168.1.43"},mac:"A0:B7:65:12:34:56",ha:false,maj:{etat:2,actuelle:"0.6.0",derniere:"0.6.1",resume:"Corrections",lien:"",progression:0}}})}
+  return Promise.resolve({now:ms,version:"0.6.2",module_id:"D04F3A7C",pending:0,title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
+    devices,rooms:D.rooms.map(room),names:D.names,module:{name:"ecoute-radiateurs",uptime:108000,heap:118000,wifi:{ssid:"Maison",rssi:-58,ip:"192.168.1.43"},mac:"A0:B7:65:12:34:56",ha:false,maj:{etat:2,actuelle:"0.6.2",derniere:"0.7.0",resume:"Pilotage depuis l'Accueil",lien:"",progression:0,auto:true,depot:"fquillerier/esphome-clevertouch-radio",choix:true,erreur:""}}})}
 // ---------- start
 const q=new URLSearchParams(location.search);
 tick().then(()=>{if(q.get("v"))show(q.get("v"));if(q.get("d")){$("dtabs").querySelector('[data-d="'+q.get("d")+'"]').click()}if(q.get("room"))openRoom(+q.get("room"))});

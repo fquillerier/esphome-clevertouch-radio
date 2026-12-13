@@ -189,6 +189,9 @@ Decoded decode(const std::vector<uint8_t> &p) {
       d.power_pct = p[at + 2];
     } else if (tag == 0xdf && is_first && n == 4) {
       d.changed_on_device = (p[at + 1] & 0x01) != 0;
+    } else if (tag == 0xda && n == 4 && d.cmd == 0xdf) {
+      d.has_heat_s = true;
+      d.heat_s = (uint16_t) (p[at] << 8 | p[at + 1]);
     } else if (tag == 0xb2 && n == 3) {
       d.has_clock = true;
       d.hh = p[at];
@@ -196,6 +199,9 @@ Decoded decode(const std::vector<uint8_t> &p) {
       d.ss = p[at + 2];
     }
   });
+  // A device's first report after power-up can carry a nonsense temperature.
+  if (d.has_room && (d.room_c < -20.0f || d.room_c > 50.0f))
+    d.has_room = false;
   return d;
 }
 
@@ -309,6 +315,19 @@ bool build_command(const std::vector<uint8_t> &tmpl, uint32_t from, uint32_t to,
   return true;
 }
 
+std::vector<uint8_t> build_report(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode) {
+  std::vector<uint8_t> e;
+  put_u32(e, from);
+  e.push_back(0xc6);
+  put_u32(e, to);
+  e.insert(e.end(), {0x8d, 0x00, 0x01, (uint8_t) ((mode & 0x08) ? 0x04 : 0x00)});
+  e.insert(e.end(), {0x4b, (uint8_t) (room_f10 >> 8), (uint8_t) (room_f10 & 0xff)});
+  e.insert(e.end(), {0x8a, (uint8_t) (set_f10 >> 8), (uint8_t) (set_f10 & 0xff), mode});
+  e.insert(e.end(), {0x8e, 0x0a, 0x24, 0x17});
+  add_crc(e);
+  return e;
+}
+
 uint32_t controller_id_from_mac(uint8_t mac4, uint8_t mac5) { return 0xf14f0000 | (uint32_t) mac4 << 8 | mac5; }
 
 // ---------------------------------------------------------------------------
@@ -355,6 +374,21 @@ void Registry::add(const std::vector<uint8_t> &p, float rssi, float foff_khz, ui
   if (d.has_power) {
     v.has_power = true;
     v.power = d.power_pct;
+  }
+  if (d.has_heat_s) {
+    uint32_t dt = now_ms - v.heat_ms;
+    if (v.has_heat && dt >= 20000) {
+      uint16_t ds = (uint16_t) (d.heat_s - v.heat_s);
+      float pct = (float) ds * 100000.0f / (float) dt;
+      v.has_power = true;
+      v.power = (uint8_t) (pct > 100.0f ? 100 : pct + 0.5f);
+      v.heat_s = d.heat_s;
+      v.heat_ms = now_ms;
+    } else if (!v.has_heat) {
+      v.has_heat = true;
+      v.heat_s = d.heat_s;
+      v.heat_ms = now_ms;
+    }
   }
   uint64_t key = (uint64_t) d.from << 32 | d.to;
   if (this->links_.find(key) == this->links_.end() && this->links_.size() >= 48) {

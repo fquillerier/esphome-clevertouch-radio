@@ -8,6 +8,7 @@ import gzip
 from pathlib import Path
 
 import esphome.codegen as cg
+from esphome.components.http_request.ota import OtaHttpRequestComponent
 from esphome.components import button, cc1101, select, sensor, switch, text, text_sensor, time, update, web_server_base
 import esphome.config_validation as cv
 from esphome.const import (
@@ -28,6 +29,8 @@ CONF_WEB_SERVER_BASE_ID = "web_server_base_id"
 CONF_WEB_ID = "web_id"
 CONF_TIME_ID = "time_id"
 CONF_UPDATE_ID = "update_id"
+CONF_OTA_ID = "ota_id"
+CONF_GITHUB_REPO = "github_repo"
 APP_FILE = Path(__file__).parent / "app.html"
 
 ns = cg.esphome_ns.namespace("tempco_probe")
@@ -77,6 +80,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
             # Online update (update: platform http_request), checked and installed from the app.
             cv.Optional(CONF_UPDATE_ID): cv.use_id(update.UpdateEntity),
+            # http_request OTA: lets the app install a chosen version (older ones too).
+            cv.Optional(CONF_OTA_ID): cv.use_id(OtaHttpRequestComponent),
+            cv.Optional(CONF_GITHUB_REPO, default="fquillerier/esphome-clevertouch-radio"): cv.string_strict,
             cv.Optional("devices", default=_named("Appareils entendus")): text_sensor.text_sensor_schema(
                 icon="mdi:radiator"
             ),
@@ -105,7 +111,7 @@ CONFIG_SCHEMA = cv.All(
                 ProbeCrcSwitch, icon="mdi:filter", entity_category=ENTITY_CATEGORY_CONFIG
             ),
             cv.Optional("allow_transmit", default=_named("Autoriser l'émission", internal=True)): switch.switch_schema(
-                ProbeTxSwitch, icon="mdi:radio-tower"
+                ProbeTxSwitch, icon="mdi:radio-tower", default_restore_mode="RESTORE_DEFAULT_ON"
             ),
             cv.Optional("emitter_id", default=_named("ID émetteur (télécommande)", internal=True)): text.text_schema(
                 ProbeIdText, mode="TEXT", icon="mdi:remote"
@@ -166,6 +172,10 @@ async def to_code(config):
     cg.add(web.set_app(cg.RawExpression("TEMPCO_APP_GZ"), len(gz)))
     # Password chosen in the app, applied by TempcoWeb at runtime.
     cg.add_define("USE_WEBSERVER_AUTH")
+    cg.add(web.set_repo(config[CONF_GITHUB_REPO]))
+    if CONF_OTA_ID in config:
+        cg.add_define("TEMPCO_OTA_HTTP")
+        cg.add(web.set_ota(await cg.get_variable(config[CONF_OTA_ID])))
     if CONF_UPDATE_ID in config:
         cg.add(web.set_update(await cg.get_variable(config[CONF_UPDATE_ID])))
     if CONF_TIME_ID in config:

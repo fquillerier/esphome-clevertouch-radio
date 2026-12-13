@@ -5,6 +5,25 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.7.0
+- **Pilotage depuis l'Accueil** : dans la fiche d'une pièce, mode (confort,
+  réduit, hors gel, arrêt) et consigne au demi-degré, envoyés au radiateur par le
+  module (comme sa télécommande). La fiche indique « en attente » puis
+  « confirmé par le radiateur ».
+- **Mode de la maison** : confort, réduit (16 °C), absence (hors gel 7 °C) ou
+  arrêt, envoyé à tous les radiateurs, l'un après l'autre.
+- Radiateurs Deco/Delta : température de leur sonde, consigne et mode lus dans
+  leurs rapports (toutes les 3 minutes) ; chauffe calculée par leur compteur de
+  temps de chauffe ; la valeur aberrante du premier rapport est ignorée.
+- **Mise à jour comme le spa** : « Nouvelle version disponible » avec ses
+  nouveautés, installation automatique (activée par défaut, réglable) et
+  « Revenir à une autre version » (installer une version antérieure désactive
+  l'installation automatique).
+- L'émission est autorisée par défaut, et le choix fait dans l'application est
+  conservé au redémarrage.
+- L'identifiant du module est affiché tel que les radiateurs le voient
+  (D0…), et le module apparaît dans « Appareils », où on peut le nommer.
+
 ## 0.6.2
 - Appairage : le message de réussite donne le nom du récepteur (« Chambre
   Rouge ») et l'identité de télécommande prise par le module.

@@ -170,6 +170,30 @@ int main() {
     CHECK(!build_command(beacon, 1, 2, 0x296, 0, out), "build_command needs a setpoint tag");
   }
 
+  // Report built from scratch = the bidirectional remote's frames (13/12/2026).
+  {
+    std::vector<uint8_t> r1 = hex("1a d03a4ce9 c6 d0e00635 8d 00 01 00 4b 02 c7 8a 03 14 00 8e 0a 24 17 ce 63");
+    std::vector<uint8_t> b1 = build_report(0xd03a4ce9, 0xd0e00635, 0x2c7, 0x314, 0x00);
+    CHECK(b1 == std::vector<uint8_t>(r1.begin() + 1, r1.end()), "build_report: %s", hex_bytes(b1).c_str());
+    std::vector<uint8_t> r2 = hex("1a d03a4ce9 c6 d0e00635 8d 00 01 04 4b 02 cb 8a 03 5c 08 8e 0a 24 17 84 e5");
+    std::vector<uint8_t> b2 = build_report(0xd03a4ce9, 0xd0e00635, 0x2cb, 0x35c, 0x08);
+    CHECK(b2 == std::vector<uint8_t>(r2.begin() + 1, r2.end()), "build_report auto: %s", hex_bytes(b2).c_str());
+    // Receiver reports: the first one after power-up says 60 °C (ignored); the
+    // heating counter (da) gives the power.
+    std::vector<uint8_t> first =
+        hex("22 d0e00635 c6 d03a4ce9 df 00 10 45 40 8a 03 5c 08 4b 05 78 1a 00 da 05 e4 00 00 0b "
+            "01 0a 0b 55 60");
+    Decoded df1 = decode(first);
+    CHECK(df1.crc_ok && !df1.has_room && df1.has_heat_s && df1.heat_s == 0x05e4, "df first report");
+    Registry g;
+    g.add(hex("22 d0e00635 c6 d03a4ce9 df 00 10 05 40 8a 03 5c 08 4b 02 b1 1a 00 da 06 7e 00 00 0b 01 0a 0b 35 a9"),
+          -55, 0, 1000);
+    g.add(hex("22 d0e00635 c6 d03a4ce9 df 00 10 05 40 8a 03 5c 08 4b 02 b3 1a 00 da 06 95 00 00 0b 01 0a 0b 97 60"),
+          -55, 0, 24000);
+    const auto &dv = g.devices().at(0xd0e00635);
+    CHECK(dv.has_room && dv.has_power && dv.power == 100, "heat power %u", (unsigned) dv.power);
+  }
+
   printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

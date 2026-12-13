@@ -90,11 +90,23 @@ jobs:
           json.dump(manifest, open("dist/manifest.json", "w", encoding="utf-8"), ensure_ascii=False)
           print(json.dumps(manifest, ensure_ascii=False, indent=1))
           PY
+          # Empreinte seule : lue par le module pour installer une version choisie.
+          md5sum dist/ecoute-radiateurs-mise-a-jour.bin | cut -d' ' -f1 > dist/ecoute-radiateurs-mise-a-jour.md5
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Même version renvoyée : fichiers remplacés, la version reste la dernière.
-            gh release upload "$TAG" dist/*.bin dist/manifest.json --clobber
+            gh release upload "$TAG" dist/*.bin dist/*.md5 dist/manifest.json --clobber
             gh release edit "$TAG" --notes-file notes.md --latest
           else
-            gh release create "$TAG" dist/*.bin dist/manifest.json --target "${{ github.sha }}" \
+            gh release create "$TAG" dist/*.bin dist/*.md5 dist/manifest.json --target "${{ github.sha }}" \
               --title "Écoute radiateurs $VER" --notes-file notes.md --latest
           fi
+          # Versions plus anciennes sans empreinte : ajoutée (pour « Revenir à une autre version »).
+          for T in $(gh release list --limit 50 --json tagName -q '.[].tagName' | grep '^v'); do
+            if ! gh release view "$T" --json assets -q '.assets[].name' | grep -qx 'ecoute-radiateurs-mise-a-jour.md5'; then
+              rm -rf old && mkdir old
+              gh release download "$T" -p ecoute-radiateurs-mise-a-jour.bin -D old
+              md5sum old/ecoute-radiateurs-mise-a-jour.bin | cut -d' ' -f1 > old/ecoute-radiateurs-mise-a-jour.md5
+              gh release upload "$T" old/ecoute-radiateurs-mise-a-jour.md5 --clobber
+              echo "empreinte ajoutée à $T"
+            fi
+          done

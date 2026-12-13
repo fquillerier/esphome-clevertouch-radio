@@ -172,9 +172,10 @@ void TempcoProbe::setup() {
     this->preset_select_->publish_state((size_t) 0);
   if (this->crc_switch_ != nullptr)
     this->crc_switch_->publish_state(true);
-  // Never transmits after a restart until switched on again.
+  // Transmission allowed by default (the module pilots the radiators); the
+  // choice made in the app is kept across restarts.
   if (this->tx_switch_ != nullptr)
-    this->tx_switch_->publish_state(false);
+    this->tx_switch_->publish_state(this->tx_switch_->get_initial_state_with_restore_mode().value_or(true));
   this->set_ids("", "");
   if (this->devices_sensor_ != nullptr)
     this->devices_sensor_->publish_state(this->registry_.summary(millis()));
@@ -182,6 +183,7 @@ void TempcoProbe::setup() {
   this->publish_counts_();
   this->set_interval("tick", 250, [this]() {
     this->test_tick_();
+    this->cmd_tick_();
     this->sample_tick_();
     this->pairing_tick_();
     this->mqtt_tick_();
@@ -383,6 +385,73 @@ void TempcoProbe::start_command(float setpoint_c, uint8_t mode) {
   shown.insert(shown.begin(), (uint8_t) out.size());
   this->set_result_("Envoi en tant que " + id_text(from) + " : " + describe(shown));
   ESP_LOGI(TAG, "consigne : %s", hex_bytes(out).c_str());
+}
+
+std::string TempcoProbe::room_command(size_t room, float setpoint_c, uint8_t mode) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  if (this->tx_switch_ == nullptr || !this->tx_switch_->state)
+    return "émission désactivée (Plus › Dépannage › Tests et appairage)";
+  if (room >= this->rooms_.n)
+    return "pièce inconnue";
+  const RoomCfg &r = this->rooms_.rooms[room];
+  if (r.rx_id == 0)
+    return "pas de radiateur associé à cette pièce";
+  if (mode != 0 && mode != 1 && mode != 2 && mode != 3)
+    return "mode non pris en charge";
+  if (setpoint_c < 5.0f || setpoint_c > 30.0f)
+    return "consigne entre 5 et 30 °C";
+  float room_c = 20.0f;
+  const auto &devs = this->registry_.devices();
+  auto rx = devs.find(r.rx_id);
+  if (rx != devs.end() && rx->second.has_room)
+    room_c = rx->second.room_c;
+  if (mode == 0 && room < 12)
+    this->comfort_c_[room] = setpoint_c;
+  // A newer order for the same receiver replaces one not sent yet.
+  for (auto it = this->cmd_q_.begin(); it != this->cmd_q_.end();) {
+    if (it->sent == 0 && get_u32(it->frame, 5) == r.rx_id)
+      it = this->cmd_q_.erase(it);
+    else
+      ++it;
+  }
+  QueuedCmd q;
+  q.frame = build_report(this->remote_id(), r.rx_id, c_to_f10(room_c), c_to_f10(setpoint_c), mode);
+  this->cmd_q_.push_back(q);
+  ESP_LOGI(TAG, "pilotage %s : %.1f °C, mode %u", std::string(r.name, strnlen(r.name, NAME_LEN)).c_str(), setpoint_c,
+           mode);
+  return "";
+}
+
+std::string TempcoProbe::house_command(uint8_t mode) {
+  std::string err;
+  size_t n = 0;
+  for (size_t i = 0; i < this->rooms_.n; i++) {
+    if (this->rooms_.rooms[i].rx_id == 0)
+      continue;
+    float c = mode == 2   ? 7.0f
+              : mode == 3 ? 16.0f
+                          : (i < 12 && this->comfort_c_[i] >= 5.0f ? this->comfort_c_[i] : 19.0f);
+    err = this->room_command(i, c, mode);
+    if (!err.empty())
+      return err;
+    n++;
+  }
+  return n == 0 ? "aucune pièce avec un radiateur" : "";
+}
+
+void TempcoProbe::cmd_tick_() {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  if (this->cmd_q_.empty() || this->test_ != TEST_NONE || this->pair_ != PAIR_NONE)
+    return;
+  uint32_t now = millis();
+  QueuedCmd &q = this->cmd_q_.front();
+  uint32_t gap = q.sent == 0 ? 1500 : 500;
+  if (this->cmd_last_ms_ != 0 && now - this->cmd_last_ms_ < gap)
+    return;
+  this->send_(q.frame);
+  this->cmd_last_ms_ = now;
+  if (++q.sent >= 2)
+    this->cmd_q_.erase(this->cmd_q_.begin());
 }
 
 void TempcoProbe::test_tick_() {
@@ -650,6 +719,8 @@ std::string TempcoProbe::json_state() {
   j += ",\"result\":" + json_str(this->result_);
   j += ",\"testing\":" + std::string(this->test_ != TEST_NONE ? "true" : "false");
   j += ",\"ctrl\":" + json_str(id_text(this->ctrl_id_));
+  j += ",\"module_id\":" + json_str(id_text(this->remote_id()));
+  j += ",\"pending\":" + std::to_string(this->cmd_q_.size());
   j += ",\"time_ok\":" + std::string(this->epoch_min_() ? "true" : "false");
   j += ",\"auth\":" + std::string(this->auth_set() ? "true" : "false");
   j += ",\"cold\":" + json_num1(this->settings_.cold_c10 / 10.0f);

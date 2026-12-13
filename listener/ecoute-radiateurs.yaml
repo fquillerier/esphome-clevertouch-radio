@@ -21,7 +21,7 @@ esphome:
   friendly_name: Écoute radiateurs
   project:
     name: fquillerier.ecoute-radiateurs
-    version: "0.6.2"
+    version: "0.7.0"
 
 esp32:
   variant: esp32
@@ -55,6 +55,7 @@ improv_serial:
 ota:
   - platform: web_server
   - platform: http_request
+    id: ota_github
 
 http_request:
   timeout: 15s
@@ -141,6 +142,7 @@ cc1101:
 tempco_probe:
   time_id: heure
   update_id: maj_github
+  ota_id: ota_github
 
 # Qualité du Wi-Fi, utile pour placer le boîtier.
 sensor:
