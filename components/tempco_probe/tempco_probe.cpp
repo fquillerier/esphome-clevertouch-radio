@@ -820,9 +820,12 @@ void TempcoProbe::finish_pairing_(bool confirmed) {
   this->paired_rx_ = this->pair_rx_;
   this->set_ids(id_text(this->pair_as_), id_text(this->pair_rx_));
   std::string who = id_text(this->pair_rx_);
+  std::string name = get_name(this->names_, this->pair_rx_);
+  if (!name.empty())
+    who = name + " (" + who + ")";
   if (confirmed)
-    this->set_result_("Appairage réussi : " + who + " a confirmé (liaison à sens unique, comme une télécommande). " +
-                      "Essayez « Envoyer la consigne ».");
+    this->set_result_("Appairage réussi : " + who + " a confirmé. Le module est maintenant sa télécommande (" +
+                      id_text(this->pair_as_) + ") : « Envoyer la consigne » le pilote, et il répond par son état.");
   else
     this->set_result_("Appairage probable de " + who + " : acceptation envoyée, pas de confirmation entendue. " +
                       "Essayez « Envoyer la consigne » et regardez le voyant du récepteur.");
