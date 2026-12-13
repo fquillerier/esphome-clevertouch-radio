@@ -236,18 +236,34 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
   // Frequency correction from every good E3 frame (offset = signal - tuned).
   this->calibrate_(freq_offset, this->pair_ != PAIR_NONE);
   uint8_t cmd = p[10];
-  if (this->pair_ == PAIR_BEACON && cmd == 0x00 && to == this->ctrl_id_ && from != this->ctrl_id_) {
-    // Join request: accept it like the E3, ~530 ms later.
+  if (cmd == 0x8d)
+    this->last_report_ = p;
+  const uint32_t d0_id = 0xd0000000 | (this->ctrl_id_ & 0x00ffffff);
+  bool to_us = to == this->ctrl_id_ || to == d0_id;
+  if (this->pair_ == PAIR_JOINED && this->pair_as_ == d0_id && from == this->pair_rx_ && to == d0_id) {
+    // Deco/Delta receivers (one-way): they repeat their request until accepted,
+    // then confirm with 01.
+    if (cmd == 0x01) {
+      this->finish_pairing_(true);
+    } else if (cmd == 0x00 && now - this->pair_acc_ms_ > 1000) {
+      this->pair_acc_ms_ = now;
+      std::vector<uint8_t> acc = build_accept(d0_id, from);
+      this->set_timeout("accept", ACCEPT_DELAY_MS, [this, acc]() { this->send_(acc); });
+    }
+  } else if (this->pair_ == PAIR_BEACON && cmd == 0x00 && to_us && from != this->ctrl_id_ && from != d0_id) {
+    // Join request: accept it like the E3, ~530 ms later, as the ID it answered.
     this->pair_ = PAIR_JOINED;
     this->pair_rx_ = from;
+    this->pair_as_ = to;
     this->pair_join_ms_ = now;
+    this->pair_acc_ms_ = now;
     this->pair_polled_ = false;
-    std::vector<uint8_t> acc = build_accept(this->ctrl_id_, from);
+    std::vector<uint8_t> acc = build_accept(to, from);
     this->set_timeout("accept", ACCEPT_DELAY_MS, [this, acc]() { this->send_(acc); });
     this->set_result_("Appairage : " + id_text(from) + " demande à rejoindre, acceptation envoyée…");
     ESP_LOGI(TAG, "appairage : demande de %s, acceptation dans %u ms", id_text(from).c_str(),
              (unsigned) ACCEPT_DELAY_MS);
-  } else if (this->pair_ == PAIR_BEACON && cmd == 0x01 && to != this->ctrl_id_ && !is_broadcast(from)) {
+  } else if (this->pair_ == PAIR_BEACON && cmd == 0x01 && !to_us && !is_broadcast(from)) {
     ESP_LOGI(TAG, "appairage : %s est passé en mode appairage (ancien contrôleur %s)", id_text(from).c_str(),
              id_text(to).c_str());
     this->set_result_("Appairage : " + id_text(from) + " est en mode appairage (il était lié à " + id_text(to) +
@@ -262,7 +278,9 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
   if (this->test_ != TEST_NONE && from == this->test_to_) {
     char buf[32];
     snprintf(buf, sizeof(buf), " (%u ms, %.0f dBm)", (unsigned) (now - this->test_last_send_ms_), rssi);
-    std::string what = this->test_ == TEST_POLL ? "Interrogation réussie" : "Rejeu : le récepteur a répondu";
+    std::string what = this->test_ == TEST_POLL      ? "Interrogation réussie"
+                       : this->test_ == TEST_COMMAND ? "Consigne : le récepteur a répondu"
+                                                     : "Rejeu : le récepteur a répondu";
     this->finish_test_(what + buf + " : " + text, true);
   }
 }
@@ -337,12 +355,43 @@ void TempcoProbe::start_replay() {
   ESP_LOGI(TAG, "rejeu de %s", hex_bytes(*last).c_str());
 }
 
+void TempcoProbe::start_command(float setpoint_c, uint8_t mode) {
+  uint32_t from, to;
+  if (!this->prepare_test_("Envoi de consigne", from, to))
+    return;
+  if (setpoint_c < 5.0f || setpoint_c > 30.0f || (mode != 0 && mode != 2 && mode != 3)) {
+    this->set_result_("Envoi non lancé : consigne entre 5 et 30 °C, mode confort, réduit ou hors gel");
+    return;
+  }
+  const std::vector<uint8_t> *tmpl = this->registry_.last_frame(from, to);
+  if (tmpl == nullptr || tmpl->size() < 11 || (*tmpl)[10] != 0x8d)
+    tmpl = this->last_report_.empty() ? nullptr : &this->last_report_;
+  std::vector<uint8_t> out;
+  if (tmpl == nullptr || !build_command(*tmpl, from, to, c_to_f10(setpoint_c), mode, out)) {
+    this->set_result_("Envoi non lancé : aucun rapport de télécommande entendu pour servir de modèle. "
+                      "Changez la consigne sur une télécommande, puis recommencez.");
+    return;
+  }
+  this->test_ = TEST_COMMAND;
+  this->test_from_ = from;
+  this->test_to_ = to;
+  this->test_frame_ = out;
+  this->test_start_ms_ = millis();
+  this->test_sends_ = 0;
+  this->test_last_send_ms_ = 0;
+  std::vector<uint8_t> shown = out;
+  shown.insert(shown.begin(), (uint8_t) out.size());
+  this->set_result_("Envoi en tant que " + id_text(from) + " : " + describe(shown));
+  ESP_LOGI(TAG, "consigne : %s", hex_bytes(out).c_str());
+}
+
 void TempcoProbe::test_tick_() {
   if (this->test_ == TEST_NONE)
     return;
   uint32_t now = millis();
-  uint8_t max_sends = this->test_ == TEST_POLL ? POLL_SENDS : 1;
-  if (this->test_sends_ < max_sends && (this->test_sends_ == 0 || now - this->test_last_send_ms_ >= 1000)) {
+  uint8_t max_sends = this->test_ == TEST_POLL ? POLL_SENDS : this->test_ == TEST_COMMAND ? 2 : 1;
+  uint32_t gap = this->test_ == TEST_COMMAND ? 500 : 1000;
+  if (this->test_sends_ < max_sends && (this->test_sends_ == 0 || now - this->test_last_send_ms_ >= gap)) {
     this->send_(this->test_frame_);
     this->test_sends_++;
     this->test_last_send_ms_ = now;
@@ -354,6 +403,11 @@ void TempcoProbe::test_tick_() {
                              ". Le récepteur n'émet peut-être pas (liaison à sens unique), ou les IDs ne "
                              "correspondent pas à une paire télécommande/récepteur.",
                          false);
+    } else if (this->test_ == TEST_COMMAND) {
+      this->finish_test_("Consigne envoyée à " + id_text(this->test_to_) +
+                             " (2 fois). Le récepteur ne répond pas par radio : regardez son voyant "
+                             "(couleur du mode) ou la chauffe du radiateur.",
+                         true);
     } else {
       this->finish_test_("Rejeu envoyé, aucune réponse radio de " + id_text(this->test_to_) +
                              ". Normal si la liaison est à sens unique : regardez si le radiateur a réagi "
@@ -755,6 +809,21 @@ void TempcoProbe::cancel_pairing(const char *why) {
   ESP_LOGW(TAG, "appairage arrêté : %s", why);
 }
 
+void TempcoProbe::finish_pairing_(bool confirmed) {
+  this->pair_ = PAIR_NONE;
+  this->paired_rx_ = this->pair_rx_;
+  this->set_ids(id_text(this->pair_as_), id_text(this->pair_rx_));
+  std::string who = id_text(this->pair_rx_);
+  if (confirmed)
+    this->set_result_("Appairage réussi : " + who + " a confirmé (liaison à sens unique, comme une télécommande). " +
+                      "Essayez « Envoyer la consigne ».");
+  else
+    this->set_result_("Appairage probable de " + who + " : acceptation envoyée, pas de confirmation entendue. " +
+                      "Essayez « Envoyer la consigne » et regardez le voyant du récepteur.");
+  ESP_LOGI(TAG, "appairage %s de %s en tant que %s", confirmed ? "confirmé" : "probable", who.c_str(),
+           id_text(this->pair_as_).c_str());
+}
+
 void TempcoProbe::pairing_tick_() {
   if (this->pair_ == PAIR_NONE)
     return;
@@ -772,8 +841,15 @@ void TempcoProbe::pairing_tick_() {
     }
     return;
   }
-  // Joined: the first report usually follows within ~2 s; otherwise ask once.
   uint32_t since = now - this->pair_join_ms_;
+  if (this->pair_as_ != this->ctrl_id_) {
+    // One-way receiver: no report will come. Its 01 ends the pairing; if it
+    // stays silent, the accept was probably heard.
+    if (since > 15000)
+      this->finish_pairing_(false);
+    return;
+  }
+  // Joined: the first report usually follows within ~2 s; otherwise ask once.
   if (!this->pair_polled_ && since > 3000) {
     this->pair_polled_ = true;
     this->send_(build_poll(this->ctrl_id_, this->pair_rx_));

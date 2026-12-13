@@ -119,6 +119,9 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void on_tx_switch(bool on);
   void start_poll();
   void start_replay();
+  // Sends the setpoint and mode as a remote's report (8d), built from the last
+  // report heard (same emitter/receiver if possible), twice like a remote.
+  void start_command(float setpoint_c, uint8_t mode);
   void take_latest_link();
   void log_summary();
   void on_id_text(ProbeIdText *t, const std::string &value);
@@ -154,7 +157,7 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void save_history_now();
 
  protected:
-  enum TestKind : uint8_t { TEST_NONE = 0, TEST_POLL = 1, TEST_REPLAY = 2 };
+  enum TestKind : uint8_t { TEST_NONE = 0, TEST_POLL = 1, TEST_REPLAY = 2, TEST_COMMAND = 3 };
 
   bool prepare_test_(const char *what, uint32_t &from, uint32_t &to);
   void send_(const std::vector<uint8_t> &frame);
@@ -164,6 +167,7 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void publish_counts_();
   void sample_tick_();
   void pairing_tick_();
+  void finish_pairing_(bool confirmed);
   void mqtt_tick_();
   void load_history_();
   uint32_t epoch_min_();
@@ -218,6 +222,7 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint32_t test_last_send_ms_{0};
   uint8_t test_sends_{0};
   std::vector<uint8_t> test_frame_;
+  std::vector<uint8_t> last_report_;  // last good 8d heard (with its length byte): command template
 
   std::recursive_mutex mu_;
   FrameRing ring_{400};
@@ -249,6 +254,8 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint32_t pair_last_beacon_ms_{0};
   uint8_t beacon_n_{1};
   uint32_t pair_rx_{0};
+  uint32_t pair_as_{0};  // the ID the device answered (ctrl_id_ or its d0 form)
+  uint32_t pair_acc_ms_{0};
   uint32_t pair_join_ms_{0};
   bool pair_polled_{false};
   uint32_t paired_rx_{0};  // the last radiator paired here (for the app)

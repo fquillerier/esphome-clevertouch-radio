@@ -282,6 +282,33 @@ std::vector<uint8_t> build_accept(uint32_t ctrl, uint32_t radiator) {
   return e;
 }
 
+uint16_t c_to_f10(float c) { return (uint16_t) ((c * 9.0f / 5.0f + 32.0f) * 10.0f + 0.5f); }
+
+bool build_command(const std::vector<uint8_t> &tmpl, uint32_t from, uint32_t to, uint16_t f10, uint8_t mode,
+                   std::vector<uint8_t> &out) {
+  if (!is_e3_layout(tmpl) || !app_crc_ok(tmpl))
+    return false;
+  std::vector<uint8_t> c = tmpl;
+  for (int k = 0; k < 4; k++) {
+    c[1 + k] = (uint8_t) (from >> (24 - 8 * k));
+    c[6 + k] = (uint8_t) (to >> (24 - 8 * k));
+  }
+  bool found = false;
+  walk_tags(c, [&](uint8_t tag, size_t at, size_t n) {
+    if ((tag == 0x8a || tag == 0x94) && n == 3 && !found) {
+      c[at] = (uint8_t) (f10 >> 8);
+      c[at + 1] = (uint8_t) (f10 & 0xff);
+      c[at + 2] = mode;
+      found = true;
+    }
+  });
+  if (!found)
+    return false;
+  out.assign(c.begin() + 1, c.end() - 2);
+  add_crc(out);
+  return true;
+}
+
 uint32_t controller_id_from_mac(uint8_t mac4, uint8_t mac5) { return 0xf14f0000 | (uint32_t) mac4 << 8 | mac5; }
 
 // ---------------------------------------------------------------------------

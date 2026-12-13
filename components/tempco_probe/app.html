@@ -366,6 +366,9 @@ dialog .row{justify-content:flex-end;margin-top:12px}
         <label>Récepteur (radiateur)<input type="text" class="id" id="idR" maxlength="8" placeholder="F11A6571"></label>
         <div class="row"><button class="btn" id="take">Reprendre le dernier échange</button></div>
         <div class="row"><button class="btn p" id="poll" disabled>Interroger le récepteur</button><button class="btn p" id="replay" disabled>Rejouer la dernière trame</button></div>
+        <div class="lbl" style="margin-top:14px">Envoyer une consigne, comme la télécommande</div>
+        <div class="row"><select id="cmd-m"><option value="0">Confort</option><option value="3">Réduit</option><option value="2">Hors gel</option></select><input type="number" id="cmd-c" min="5" max="30" step="0.5" value="20" style="max-width:90px"> °C</div>
+        <div class="row"><button class="btn p" id="cmd" disabled>Envoyer la consigne</button></div>
         <div class="res" id="res">Aucun test lancé.</div>
       </div>
     </div>
@@ -637,7 +640,7 @@ function renderDep(){const st=S.st;
   const sel=$("preset");if(!sel.options.length)st.presets.forEach((p,i)=>sel.add(new Option(p,i)));
   if(document.activeElement!==sel)sel.value=st.preset;$("crc").checked=st.crc;
   $("sv").textContent=st.valid;$("so").textContent=st.other;$("swn").textContent=S.frames.length;$("sb").textContent=st.buffered+"/"+st.capacity;
-  $("tx").checked=st.tx;$("poll").disabled=$("replay").disabled=!st.tx||st.testing;
+  $("tx").checked=st.tx;$("poll").disabled=$("replay").disabled=$("cmd").disabled=!st.tx||st.testing;
   if(document.activeElement!==$("idE"))$("idE").value=st.emitter;if(document.activeElement!==$("idR"))$("idR").value=st.target;
   $("res").textContent=st.result||"Aucun test lancé.";
   $("pa-ctrl").textContent=st.ctrl||"—";$("pa-corr").textContent=st.corr==null?"pas encore mesurée":(st.corr>0?"+":"")+f1(st.corr)+" kHz";
@@ -656,7 +659,7 @@ $("tx").onchange=e=>act("tx="+(e.target.checked?1:0),e.target.checked?"Émission
 $("idE").onchange=$("idR").onchange=()=>act("emetteur="+encodeURIComponent($("idE").value)+"&recepteur="+encodeURIComponent($("idR").value));
 $("take").onclick=()=>act("reprendre=1");
 $("pa-go").onclick=()=>act("appairer=1","Appairage lancé");$("pa-stop").onclick=()=>act("appairer=0","Appairage annulé");
-$("pa-room").onclick=()=>editRoom(-1,{rx:S.st.paired,tx:""});$("poll").onclick=()=>act("interroger=1","Interrogation lancée");$("replay").onclick=()=>act("rejouer=1","Rejeu lancé");
+$("pa-room").onclick=()=>editRoom(-1,{rx:S.st.paired,tx:""});$("poll").onclick=()=>act("interroger=1","Interrogation lancée");$("replay").onclick=()=>act("rejouer=1","Rejeu lancé");$("cmd").onclick=()=>act("consigne="+encodeURIComponent($("cmd-c").value)+"&mode="+$("cmd-m").value,"Consigne envoyée");
 $("devs").onclick=e=>{const n=e.target.closest("[data-name]");if(n){ask("Nommer l'appareil",n.dataset.name,nameOf(n.dataset.name),v=>act("nom_id="+n.dataset.name+"&nom="+encodeURIComponent(v),"Nom enregistré"));return}
   const mk=e.target.closest("[data-mk]");if(mk){const d=S.st.devices.find(x=>x.id===mk.dataset.mk);const rx=roleOf(d)==="rx";editRoom(-1,{rx:rx?d.id:d.to,tx:rx?d.to:d.id});return}
   const row=e.target.closest(".dev");if(row){S.dev=S.dev===row.dataset.id?null:row.dataset.id;updDevFilter();renderDep();toast(S.dev?"Écoute filtrée sur "+S.dev:"Filtre retiré")}};

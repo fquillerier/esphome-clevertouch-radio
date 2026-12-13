@@ -159,6 +159,11 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
     this->defer([p]() { p->start_poll(); });
   if (request->hasArg("rejouer"))
     this->defer([p]() { p->start_replay(); });
+  if (request->hasArg("consigne")) {
+    float c = atof(request->arg("consigne").c_str());
+    uint8_t m = (uint8_t) atoi(request->arg("mode").c_str());
+    this->defer([p, c, m]() { p->start_command(c, m); });
+  }
   if (request->hasArg("appairer")) {
     bool on = request->arg("appairer") == "1";
     this->defer([p, on]() {

@@ -151,6 +151,25 @@ int main() {
           -70, 0, 2000 + i);
   CHECK(r.summary(9000).size() <= 255, "summary capped %u", (unsigned) r.summary(9000).size());
 
+  // Real Deco/Delta remote frames (13/12/2026): hors gel 7 °C rebuilt as confort
+  // 19 °C must give, byte for byte, the frame the remote sent for that setting.
+  {
+    std::vector<uint8_t> hg = hex("2a d03a135e c6 d0e00635 8d 00 01 04 8a 01 be 02 4b 02 f8 3b 00 8e 0a 24 5f 45 00 "
+                                  "00 e1 00 64 00 00 0e 00 bb 81 00 00 df c7");
+    std::vector<uint8_t> cf = hex("2a d03a135e c6 d0e00635 8d 00 01 04 8a 02 96 00 4b 02 f8 3b 00 8e 0a 24 5f 45 00 "
+                                  "00 e1 00 64 00 00 0e 00 bb 81 00 00 6c cd");
+    CHECK(app_crc_ok(hg) && app_crc_ok(cf), "remote frames CRC");
+    CHECK(c_to_f10(19.0f) == 0x296 && c_to_f10(7.0f) == 0x1be && c_to_f10(15.5f) == 0x257, "c_to_f10");
+    std::vector<uint8_t> out;
+    CHECK(build_command(hg, 0xd03a135e, 0xd0e00635, c_to_f10(19.0f), 0x00, out), "build_command ok");
+    CHECK(out == std::vector<uint8_t>(cf.begin() + 1, cf.end()), "build_command: %s", hex_bytes(out).c_str());
+    CHECK(build_command(hg, 0xd04fb7d8, 0xd0e00635, c_to_f10(15.5f), 0x03, out) && out[0] == 0xd0 && out[3] == 0xd8,
+          "build_command new ids");
+    std::vector<uint8_t> beacon = build_beacon(0xf14fb7d8, 2);
+    beacon.insert(beacon.begin(), (uint8_t) beacon.size());
+    CHECK(!build_command(beacon, 1, 2, 0x296, 0, out), "build_command needs a setpoint tag");
+  }
+
   printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }
