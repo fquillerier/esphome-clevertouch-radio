@@ -12,6 +12,9 @@ Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section i
   certificat vérifié, empreinte contrôlée). L'envoi d'un fichier reste possible.
 - Home Assistant (MQTT) : une entité « Firmware » signale les mises à jour.
 - Versions numérotées (v0.6.0…) au lieu de « ecoute-N ».
+- Écoute : les trames émises par le module (appairage, tests) apparaissent dans
+  la fenêtre et l'export (« ÉMIS par le module »), avec l'identifiant du module,
+  l'état de l'émission et le résultat du dernier test en tête d'export.
 
 ## 0.5.0
 - Test « Envoyer une consigne » (confort, réduit, hors gel) : la trame est

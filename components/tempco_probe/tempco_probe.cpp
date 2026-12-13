@@ -423,8 +423,14 @@ void TempcoProbe::send_(const std::vector<uint8_t> &frame) {
   auto err = this->radio_->transmit_packet(frame);
   if (err != cc1101::CC1101Error::NONE)
     ESP_LOGW(TAG, "émission impossible (erreur %d)", (int) err);
-  else
+  else {
     ESP_LOGI(TAG, "émis %s", hex_bytes(frame).c_str());
+    // In the listening window too (signal 0 dBm = sent by the module), so the
+    // export shows what the module sent.
+    std::vector<uint8_t> with_len = frame;
+    with_len.insert(with_len.begin(), (uint8_t) frame.size());
+    this->ring_.push(with_len, millis(), 0.0f, 0.0f);
+  }
 }
 
 void TempcoProbe::finish_test_(const std::string &msg, bool ok) {

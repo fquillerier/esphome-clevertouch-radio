@@ -696,7 +696,7 @@ function visible(fr){if(S.filter==="e3"&&!fr.e)return false;if(S.filter==="other
 function frameHtml(fr){const x=fr.x;let who,kind;
   if(x.from){who=esc(nameOf(x.from)||x.from)+" → "+esc(nameOf(x.to)||x.to);kind='<span class="k c'+(CMD[x.cmd]?x.cmd:"x")+'">'+esc(CMD[x.cmd]||("cmd "+x.cmd))+"</span>"}
   else{who="?";kind='<span class="k cx">autre format</span>'}
-  let h='<div class="fr"><div class="h"><span class="t2">'+tstr(fr.t,true)+"</span>"+bars(fr.r)+'<span class="rs">'+fr.r+" dBm</span> "+kind+" <span>"+who+'</span></div><div class="d">'+esc(fr.d.replace(/^[0-9A-F]{8} -> [0-9A-F]{8}( \(diffusion\))? [^:\[]*\[[0-9a-f]{2}\]\s*:?\s*/,""))+"</div>";
+  let h='<div class="fr"><div class="h"><span class="t2">'+tstr(fr.t,true)+"</span>"+bars(fr.r)+'<span class="rs">'+(fr.r===0?"émis":fr.r+" dBm")+"</span> "+kind+" <span>"+who+'</span></div><div class="d">'+esc(fr.d.replace(/^[0-9A-F]{8} -> [0-9A-F]{8}( \(diffusion\))? [^:\[]*\[[0-9a-f]{2}\]\s*:?\s*/,""))+"</div>";
   if(S.raw)h+='<div class="raw">'+x.b.map((v,i)=>fr.prev&&fr.prev[i]!==v?"<b>"+v+"</b>":v).join(" ")+"</div>";
   return h+"</div>"}
 function renderWin(force){if(S.view!=="dep"||(S.paused&&!force))return;const w=$("win"),bottom=w.scrollHeight-w.scrollTop-w.clientHeight<40;
@@ -712,11 +712,11 @@ $("bp").onclick=()=>{S.paused=!S.paused;$("bp").classList.toggle("on",S.paused);
 $("bm").onclick=()=>ask("Ajouter un repère","Notez ce que vous venez de faire : il apparaîtra dans la fenêtre et dans l'export.","",v=>{if(v){S.marks.push({t:Date.now(),txt:v});renderWin(true)}});
 $("bx").onclick=()=>{if(confirm("Effacer la fenêtre et les repères ? Pensez à exporter avant.")){S.frames=[];S.marks=[];S.prev={};renderWin(true)}};
 function exportText(){const st=S.st||{};
-  const L=["# Écoute radiateurs — export du "+new Date().toLocaleString("fr-FR"),"# Version "+(st.version||"?")+" · réglage radio : "+((st.presets||[])[st.preset]||"?")+" · filtre CRC "+(st.crc?"activé":"désactivé"),"# "+plural(S.frames.length,"trame")+", "+plural(S.marks.length,"repère"),""];
+  const L=["# Écoute radiateurs — export du "+new Date().toLocaleString("fr-FR"),"# Version "+(st.version||"?")+" · réglage radio : "+((st.presets||[])[st.preset]||"?")+" · filtre CRC "+(st.crc?"activé":"désactivé"),"# "+plural(S.frames.length,"trame")+", "+plural(S.marks.length,"repère"),"# Module : "+(st.ctrl||"?")+" (aussi D0"+(st.ctrl||"??").slice(2)+") · émission "+(st.tx?"autorisée":"interdite")+" · test : "+(st.result||"aucun"),""];
   if(st.devices&&st.devices.length){L.push("## Appareils entendus");st.devices.forEach(v=>L.push("- "+v.id+(v.name?" ("+v.name+")":"")+" -> "+v.to+" : "+plural(v.count,"trame")+", "+Math.round(v.rssi)+" dBm, écart "+v.foff+" kHz, commandes "+v.cmds.join(",")+(v.room!=null?", pièce "+v.room+" °C":"")+(v.set!=null?", consigne "+v.set+" °C (mode "+v.mode+")":"")+(v.power!=null?", chauffe "+v.power+" %":"")));L.push("")}
   if(st.rooms&&st.rooms.length){L.push("## Pièces");st.rooms.forEach(r=>L.push("- "+r.name+" : radiateur "+(r.rx||"?")+", télécommande "+(r.tx||"—")+", "+(r.watts||"?")+" W"));L.push("")}
   L.push("## Trames (heure | signal | écart | octets | lecture)");
-  const it=S.frames.map(f=>({t:f.t,s:tstr(f.t,true)+" | "+f.r+" dBm | "+f.f+" kHz | "+f.h+" | "+f.d})).concat(S.marks.map(m=>({t:m.t,s:"### REPÈRE "+tstr(m.t,true)+" : "+m.txt})));
+  const it=S.frames.map(f=>({t:f.t,s:tstr(f.t,true)+" | "+(f.r===0?"ÉMIS par le module":f.r+" dBm")+" | "+f.f+" kHz | "+f.h+" | "+f.d})).concat(S.marks.map(m=>({t:m.t,s:"### REPÈRE "+tstr(m.t,true)+" : "+m.txt})));
   it.sort((a,b)=>a.t-b.t);it.forEach(i=>L.push(i.s));return L.join("\n")+"\n"}
 function fileName(){const d=new Date();return"ecoute-radiateurs-"+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"-"+pad(d.getHours())+pad(d.getMinutes())+".txt"}
 function download(){const b=new Blob([exportText()],{type:"text/plain;charset=utf-8"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=fileName();document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);toast("Fichier enregistré")}
