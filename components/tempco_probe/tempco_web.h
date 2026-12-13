@@ -13,6 +13,10 @@
 #include <string>
 
 #include "esphome/core/component.h"
+#include "esphome/core/defines.h"
+#ifdef USE_UPDATE
+#include "esphome/components/update/update_entity.h"
+#endif
 #include "esphome/components/web_server_base/web_server_base.h"
 
 #include "tempco_probe.h"
@@ -24,6 +28,10 @@ class TempcoWeb : public Component, public AsyncWebHandler {
  public:
   explicit TempcoWeb(web_server_base::WebServerBase *base) : base_(base) {}
   void set_probe(TempcoProbe *p) { this->probe_ = p; }
+#ifdef USE_UPDATE
+  // Online update (http_request update platform): checked and installed from the app.
+  void set_update(update::UpdateEntity *u) { this->update_ = u; }
+#endif
   void set_app(const uint8_t *gz, size_t len) {
     this->app_gz_ = gz;
     this->app_len_ = len;
@@ -47,6 +55,9 @@ class TempcoWeb : public Component, public AsyncWebHandler {
   TempcoProbe *probe_{nullptr};
   const uint8_t *app_gz_{nullptr};
   size_t app_len_{0};
+#ifdef USE_UPDATE
+  update::UpdateEntity *update_{nullptr};
+#endif
 };
 
 }  // namespace tempco_probe

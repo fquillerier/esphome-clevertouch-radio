@@ -87,7 +87,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .list{background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden}
 .list a{display:flex;justify-content:space-between;align-items:center;padding:15px 16px;border-bottom:1px solid var(--line);font-weight:600;color:var(--text);text-decoration:none;gap:10px;cursor:pointer}
 .list a:last-child{border:0}.list a span{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.list a span.g{color:var(--ok)}.list a.dis{color:var(--muted);cursor:default}
+.list a span.g{color:var(--ok)}.w{color:var(--warm);font-weight:600}.list a.dis{color:var(--muted);cursor:default}
 .back{display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-weight:600;margin:0 0 12px;cursor:pointer;border:0;background:none;font:inherit;font-size:15px;padding:0}
 .form{display:grid;gap:10px}
 .form label{font-size:13px;color:var(--muted);display:grid;gap:4px}
@@ -244,7 +244,13 @@ dialog .row{justify-content:flex-end;margin-top:12px}
   <section class="view" id="v-maj">
     <button class="back" data-go="plus">‹ Plus</button>
     <div class="card"><div class="lbl">Version installée <span id="m-ver">—</span></div>
-      <p class="note" style="margin-top:0">Les nouvelles versions sont publiées dans le dépôt GitHub, rubrique Releases : téléchargez <b>ecoute-radiateurs-mise-a-jour.bin</b> puis envoyez-le ici.</p>
+      <div class="lbl" style="margin-top:6px">Sur GitHub <span id="u-last">—</span></div>
+      <p class="note" id="u-txt" style="margin-top:0">Le module vérifie toutes les 6 heures si une nouvelle version est publiée.</p>
+      <div class="prog" id="u-progw" style="display:none"><i id="u-prog"></i></div>
+      <div class="row"><button class="btn" id="u-check">Rechercher une mise à jour</button><button class="btn p" id="u-inst" style="display:none">Installer</button></div>
+    </div>
+    <div class="card"><div class="lbl">Installation manuelle</div>
+      <p class="note" style="margin-top:0">Sans accès à GitHub depuis le module : téléchargez <b>ecoute-radiateurs-mise-a-jour.bin</b> dans le dépôt GitHub, rubrique Releases, puis envoyez-le ici.</p>
       <div class="form" style="margin-top:12px">
         <input type="file" id="m-file" accept=".bin">
         <div class="prog"><i id="m-prog"></i></div>
@@ -577,6 +583,16 @@ function renderPlus(){
   $("p-net").textContent=(m.wifi?m.wifi.ip:"—")+" ›";
   $("p-ver").textContent=(st.version||"—")+" ›";
   $("m-ver").textContent=st.version||"—";
+  const u=m.maj;
+  if(!u){$("u-last").textContent="non disponible";$("u-check").disabled=true}
+  else{const avail=u.etat===2,inst=u.etat===3;
+    $("u-last").innerHTML=u.derniere?(avail?'<span class="w">'+esc(u.derniere)+" disponible</span>":esc(u.derniere)):"—";
+    $("p-ver").innerHTML=avail?'<span class="w">'+esc(st.version||"")+" → "+esc(u.derniere)+" ›</span>":(st.version||"—")+" ›";
+    $("u-txt").innerHTML=inst?"Installation en cours : ne coupez pas le courant. Le module redémarre tout seul."
+      :avail?(u.resume?esc(u.resume)+"<br>":"")+(u.lien?'<a href="'+esc(u.lien)+'" target="_blank" rel="noopener">Notes de version</a>':"")
+      :u.etat===1?"Le module est à jour.":"Pas encore de réponse de GitHub (le module vérifie toutes les 6 heures).";
+    $("u-inst").style.display=avail?"":"none";$("u-inst").textContent="Installer la "+(u.derniere||"");$("u-inst").disabled=inst;
+    $("u-progw").style.display=inst?"":"none";$("u-prog").style.width=(u.progression||0)+"%";$("u-check").disabled=inst}
   const mq=st.mqtt||{};$("ha-st").textContent=!mq.enabled?"désactivé":mq.connected?"connecté":"non connecté";
   $("p-ha").innerHTML=!mq.enabled?"Désactivé ›":mq.connected?'<span class="g">Connecté ›</span>':"Non connecté ›";
   if(S.view!=="ha"||!S.mqInit){$("mq-on").checked=mq.enabled;$("mq-host").value=mq.host||"";$("mq-port").value=mq.port||8883;$("mq-user").value=mq.user||"";$("mq-pass").placeholder=mq.has_pass?"inchangé":"";if(S.view==="ha")S.mqInit=true}
@@ -602,6 +618,8 @@ $("mo-reboot").onclick=()=>{if(confirm("Redémarrer le module ? L'historique et 
 $("w-save").onclick=async()=>{const s=$("w-ssid").value.trim();if(!s){toast("Nom du réseau manquant");return}
   if(!confirm("Rejoindre « "+s+" » ? La page va perdre la connexion."))return;
   try{const r=await api("/api/wifi?ssid="+encodeURIComponent(s)+"&psk="+encodeURIComponent($("w-psk").value),{method:"POST"});toast(r.ok?"Connexion au nouveau réseau…":r.error)}catch(e){toast("Module injoignable")}};
+$("u-check").onclick=()=>act("maj=verifier","Recherche sur GitHub…");
+$("u-inst").onclick=()=>{if(confirm("Installer la "+((S.st.module.maj||{}).derniere||"")+" ? Le module redémarre ensuite (environ 1 min)."))act("maj=installer","Téléchargement depuis GitHub…")};
 $("m-file").onchange=()=>{$("m-send").disabled=!$("m-file").files.length};
 $("m-send").onclick=()=>{const f=$("m-file").files[0];if(!f)return;
   if(!/\.bin$/i.test(f.name)){toast("Choisissez un fichier .bin");return}
@@ -730,7 +748,7 @@ function demo(path){
   const devices=[dev("F11A6571","F14F8B6C",14,-56,["df","01"],20.8,21,8,100,40),dev("F14F8B6C","F11A6571",3,-62,["45"],20.4,21,8,0,300),dev("F12207B4","F14F9C21",9,-79,["df","01"],15.2,7,2,0,95),dev("F14F9C21","F12207B4",2,-74,["45"],19.1,17,3,0,1200)];
   const room=r=>{const d=devices.find(x=>x.id===r.rx);return Object.assign({},r,{temp:d?d.room:null,set:d?d.set:null,mode:d?d.mode:null,power:d?d.power:null,ms:d?d.ms:null,rssi:d?d.rssi:null,silent:!d&&!!r.rx,cold:!!d&&d.room<(D.cold||5)})};
   return Promise.resolve({now:ms,version:"0.2.0",title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
-    devices,rooms:D.rooms.map(room),names:D.names,module:{name:"ecoute-radiateurs",uptime:108000,heap:118000,wifi:{ssid:"Maison",rssi:-58,ip:"192.168.1.43"},mac:"A0:B7:65:12:34:56",ha:false}})}
+    devices,rooms:D.rooms.map(room),names:D.names,module:{name:"ecoute-radiateurs",uptime:108000,heap:118000,wifi:{ssid:"Maison",rssi:-58,ip:"192.168.1.43"},mac:"A0:B7:65:12:34:56",ha:false,maj:{etat:2,actuelle:"0.6.0",derniere:"0.6.1",resume:"Corrections",lien:"",progression:0}}})}
 // ---------- start
 const q=new URLSearchParams(location.search);
 tick().then(()=>{if(q.get("v"))show(q.get("v"));if(q.get("d")){$("dtabs").querySelector('[data-d="'+q.get("d")+'"]').click()}if(q.get("room"))openRoom(+q.get("room"))});

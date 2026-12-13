@@ -83,6 +83,17 @@ std::string TempcoWeb::module_json_() {
 #else
   j += ",\"ha\":null";
 #endif
+#ifdef USE_UPDATE
+  if (this->update_ != nullptr) {
+    const auto &u = this->update_->update_info;
+    char prog[8];
+    snprintf(prog, sizeof(prog), "%.0f", u.has_progress ? u.progress : 0.0f);
+    j += ",\"maj\":{\"etat\":" + std::to_string((int) this->update_->state) +
+         ",\"actuelle\":" + json_str(u.current_version) + ",\"derniere\":" + json_str(u.latest_version) +
+         ",\"resume\":" + json_str(u.summary) + ",\"lien\":" + json_str(u.release_url) + ",\"progression\":" + prog +
+         "}";
+  }
+#endif
   return j + "}";
 }
 
@@ -159,6 +170,18 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
     this->defer([p]() { p->start_poll(); });
   if (request->hasArg("rejouer"))
     this->defer([p]() { p->start_replay(); });
+#ifdef USE_UPDATE
+  if (request->hasArg("maj") && this->update_ != nullptr) {
+    bool install = request->arg("maj") == "installer";
+    auto *u = this->update_;
+    this->defer([u, install]() {
+      if (!install)
+        u->check();
+      else if (u->state == update::UPDATE_STATE_AVAILABLE)
+        u->perform(false);
+    });
+  }
+#endif
   if (request->hasArg("consigne")) {
     float c = atof(request->arg("consigne").c_str());
     uint8_t m = (uint8_t) atoi(request->arg("mode").c_str());

@@ -21,7 +21,7 @@ esphome:
   friendly_name: Écoute radiateurs
   project:
     name: fquillerier.ecoute-radiateurs
-    version: "0.5.0"
+    version: "0.6.0"
 
 esp32:
   variant: esp32
@@ -45,11 +45,29 @@ captive_portal:
 improv_serial:
 
 # Pas de web_server ESPHome : l'application (composant tempco_probe) occupe la
-# page d'accueil. La mise à jour passe par Plus › Mise à jour (adresse /update),
-# protégée par le mot de passe de l'application. Pas d'API ESPHome ni de mise à
-# jour réseau ESPHome : rien d'autre n'écoute sur le réseau.
+# page d'accueil. Mises à jour dans Plus › Mise à jour :
+# - en ligne : le module lit la dernière version publiée sur GitHub (toutes les
+#   6 h, ou « Rechercher ») et l'installe à la demande (HTTPS, certificat
+#   vérifié, empreinte MD5 contrôlée) ;
+# - par fichier (adresse /update), protégée par le mot de passe de l'application.
+# Pas d'API ESPHome ni de mise à jour réseau ESPHome : rien d'autre n'écoute sur
+# le réseau.
 ota:
   - platform: web_server
+  - platform: http_request
+
+http_request:
+  timeout: 15s
+  # Les redirections de GitHub vers ses fichiers ont de longs en-têtes.
+  buffer_size_rx: 4096
+  buffer_size_tx: 1024
+
+update:
+  - platform: http_request
+    id: maj_github
+    name: Firmware
+    source: https://github.com/fquillerier/esphome-clevertouch-radio/releases/latest/download/manifest.json
+    update_interval: 6h
 
 # Heure par Internet : programmes et historique daté.
 time:
@@ -122,6 +140,7 @@ cc1101:
 
 tempco_probe:
   time_id: heure
+  update_id: maj_github
 
 # Qualité du Wi-Fi, utile pour placer le boîtier.
 sensor:

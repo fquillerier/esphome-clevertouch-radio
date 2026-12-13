@@ -8,7 +8,7 @@ import gzip
 from pathlib import Path
 
 import esphome.codegen as cg
-from esphome.components import button, cc1101, select, sensor, switch, text, text_sensor, time, web_server_base
+from esphome.components import button, cc1101, select, sensor, switch, text, text_sensor, time, update, web_server_base
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ID,
@@ -27,6 +27,7 @@ CONF_CC1101_ID = "cc1101_id"
 CONF_WEB_SERVER_BASE_ID = "web_server_base_id"
 CONF_WEB_ID = "web_id"
 CONF_TIME_ID = "time_id"
+CONF_UPDATE_ID = "update_id"
 APP_FILE = Path(__file__).parent / "app.html"
 
 ns = cg.esphome_ns.namespace("tempco_probe")
@@ -74,6 +75,8 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(CONF_WEB_ID): cv.declare_id(TempcoWeb),
             cv.GenerateID(CONF_WEB_SERVER_BASE_ID): cv.use_id(web_server_base.WebServerBase),
             cv.Optional(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
+            # Online update (update: platform http_request), checked and installed from the app.
+            cv.Optional(CONF_UPDATE_ID): cv.use_id(update.UpdateEntity),
             cv.Optional("devices", default=_named("Appareils entendus")): text_sensor.text_sensor_schema(
                 icon="mdi:radiator"
             ),
@@ -163,5 +166,7 @@ async def to_code(config):
     cg.add(web.set_app(cg.RawExpression("TEMPCO_APP_GZ"), len(gz)))
     # Password chosen in the app, applied by TempcoWeb at runtime.
     cg.add_define("USE_WEBSERVER_AUTH")
+    if CONF_UPDATE_ID in config:
+        cg.add(web.set_update(await cg.get_variable(config[CONF_UPDATE_ID])))
     if CONF_TIME_ID in config:
         cg.add(probe.set_time(await cg.get_variable(config[CONF_TIME_ID])))

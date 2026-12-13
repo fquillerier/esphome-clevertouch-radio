@@ -58,7 +58,7 @@ mètres d'un radiateur et de sa télécommande pour les premiers essais.
 ## Installation
 
 1. Dans le dépôt GitHub, onglet **Releases**, prenez la dernière version
-   « Écoute radiateurs » et téléchargez `ecoute-radiateurs-installation.bin`.
+   « Écoute radiateurs » (v0.6.0 ou plus) et téléchargez `ecoute-radiateurs-installation.bin`.
 2. Sur un ordinateur avec **Chrome ou Edge**, ouvrez https://web.esphome.io,
    branchez l'ESP32 en USB, cliquez **Connect**, puis **Install** et choisissez
    le fichier.
@@ -69,8 +69,13 @@ mètres d'un radiateur et de sa télécommande pour les premiers essais.
    box). Ajoutez la page à l'écran d'accueil du téléphone pour l'ouvrir comme
    une application.
 
-Les versions suivantes s'installent depuis **Plus › Mise à jour**, avec
-`ecoute-radiateurs-mise-a-jour.bin`, sans câble.
+Les versions suivantes s'installent sans câble, dans **Plus › Mise à jour**.
+Le module vérifie sur GitHub toutes les 6 heures si une version plus récente est
+publiée ; « Rechercher une mise à jour » le fait tout de suite, puis
+« Installer » la télécharge (HTTPS, empreinte contrôlée) et redémarre le module.
+Sans accès à GitHub, on peut toujours envoyer le fichier
+`ecoute-radiateurs-mise-a-jour.bin` depuis la même page. Les nouveautés de chaque
+version sont dans `CHANGELOG.md`.
 
 ## Première mise en route : le mot de passe
 

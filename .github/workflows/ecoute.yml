@@ -3,7 +3,8 @@ name: Écoute radiateurs
 # Teste le décodeur, compile le firmware d'écoute (listener/ecoute-radiateurs.yaml)
 # et publie les fichiers à flasher :
 # - à chaque envoi : en « artifact » de l'exécution (onglet Actions) ;
-# - sur la branche main : en version (Releases), étiquette ecoute-<numéro>.
+# - sur la branche main : en version (Releases), étiquette v<version du firmware>,
+#   avec manifest.json pour la mise à jour en ligne du module.
 on:
   push:
     paths:
@@ -12,6 +13,7 @@ on:
       - "tests/test_probe.cpp"
       - "tests/test_home.cpp"
       - ".github/workflows/ecoute.yml"
+      - "CHANGELOG.md"
   workflow_dispatch:
 
 permissions:
@@ -58,7 +60,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="ecoute-${{ github.run_number }}"
-          gh release create "$TAG" dist/*.bin --target "${{ github.sha }}" \
-            --title "Écoute radiateurs ($TAG)" \
-            --notes "Firmware d'écoute. Première installation : ecoute-radiateurs-installation.bin (web.esphome.io). Mise à jour depuis l'interface web : ecoute-radiateurs-mise-a-jour.bin. Mode d'emploi : docs/ECOUTE_FR.md."
+          # Version : celle du firmware (esphome: project: version).
+          VER=$(grep -m1 -oP '^\s+version:\s*"\K[^"]+' listener/ecoute-radiateurs.yaml)
+          TAG="v$VER"
+          REPO="${{ github.repository }}"
+          # Notes : la section de CHANGELOG.md pour cette version.
+          awk -v v="## $VER" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Version $VER." > notes.md
+          printf '\nPremière installation : ecoute-radiateurs-installation.bin (web.esphome.io). Ensuite, le module se met à jour depuis Plus › Mise à jour. Mode d'"'"'emploi : docs/ECOUTE_FR.md.\n' >> notes.md
+          # manifest.json : lu par le module (update: platform http_request).
+          VER="$VER" TAG="$TAG" REPO="$REPO" python3 - <<'PY'
+          import hashlib, json, os
+          ver, tag, repo = os.environ["VER"], os.environ["TAG"], os.environ["REPO"]
+          bin_path = "dist/ecoute-radiateurs-mise-a-jour.bin"
+          md5 = hashlib.md5(open(bin_path, "rb").read()).hexdigest()
+          bullets = []
+          for l in open("notes.md", encoding="utf-8"):
+              if l.startswith("- "):
+                  bullets.append(l[2:].strip())
+              elif l.startswith("  ") and bullets:
+                  bullets[-1] += " " + l.strip()
+          summary = bullets[0] if bullets else "Version " + ver
+          if len(summary) > 200:
+              summary = summary[:197].rsplit(" ", 1)[0] + "…"
+          base = f"https://github.com/{repo}/releases"
+          manifest = {"name": "Écoute radiateurs", "version": ver, "builds": [{"chipFamily": "ESP32", "ota": {
+              "path": f"{base}/download/{tag}/ecoute-radiateurs-mise-a-jour.bin", "md5": md5,
+              "summary": summary, "release_url": f"{base}/tag/{tag}"}}]}
+          json.dump(manifest, open("dist/manifest.json", "w", encoding="utf-8"), ensure_ascii=False)
+          print(json.dumps(manifest, ensure_ascii=False, indent=1))
+          PY
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Même version renvoyée : fichiers remplacés, la version reste la dernière.
+            gh release upload "$TAG" dist/*.bin dist/manifest.json --clobber
+            gh release edit "$TAG" --notes-file notes.md --latest
+          else
+            gh release create "$TAG" dist/*.bin dist/manifest.json --target "${{ github.sha }}" \
+              --title "Écoute radiateurs $VER" --notes-file notes.md --latest
+          fi
