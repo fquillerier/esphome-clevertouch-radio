@@ -1172,8 +1172,8 @@ function sheetNote(r){const i=S.st.rooms.indexOf(r),p=S.pend[i];
   if(p&&Date.now()-p.t<240000&&!(r.set===p.c&&r.mode===p.m))return"Envoyé : en attente de la confirmation du radiateur…";
   if(windowOpen(r))return"<b>Fenêtre ouverte</b> : le radiateur est passé en hors gel. Il reviendra en "+(modeOf(r.ordre)||["?"])[0].toLowerCase()+" à la fermeture.";
   return r.ms==null?"Le radiateur ne s'est pas encore manifesté.":"Confirmé par le radiateur il y a "+agoTxt(r.ms)+"."}
-async function sendRoom(i,c,m,withC){S.pend[i]={c:m===1?S.st.rooms[i].th:c,m,t:Date.now()};renderSheet();
-  if(!await act("piece_cmd="+i+"&m="+m+(withC?"&c="+c:""),"Envoyé au radiateur"))delete S.pend[i];renderSheet()}
+async function sendRoom(i,c,m,withC){S.pend[i]={c:m===1?S.st.rooms[i].th:c,m,t:Date.now()};renderRoom();
+  if(!await act("piece_cmd="+i+"&m="+m+(withC?"&c="+c:""),"Envoyé au radiateur"))delete S.pend[i];renderRoom()}
 
 // ---------- Historique
 async function loadHist(force){

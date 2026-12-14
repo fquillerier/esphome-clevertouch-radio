@@ -5,6 +5,11 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.13.1
+- Correction : depuis la 0.13.0, changer le mode ou la consigne sur la page
+  d'une pièce n'envoyait rien (erreur dans l'application, avant l'envoi au
+  module). Tous les boutons de commande ont été vérifiés.
+
 ## 0.13.0
 - **Présentation reprise du spa** (même feuille de style) : en-tête avec état et
   heure, menu Plus en groupes (Chauffage, Module, Assistance), pages avec bouton
