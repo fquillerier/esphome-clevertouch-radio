@@ -380,6 +380,7 @@ dialog .row{justify-content:flex-end;margin-top:12px}
           <li>Sur le récepteur du radiateur, maintenez le bouton 5 s : son voyant clignote orange.</li>
         </ol>
         <dl class="kv"><dt>Identifiant du module</dt><dd id="pa-ctrl">—</dd><dt>Correction de fréquence</dt><dd id="pa-corr">—</dd></dl>
+        <div class="row" style="justify-content:space-between;flex-wrap:nowrap;margin-bottom:10px"><span>Appels au format Touch E3 (F1…)<br><span class="note" style="margin:0">désactivé : appels D0… seulement, comme vos télécommandes</span></span><label class="sw"><input type="checkbox" id="pa-f1"><span></span></label></div>
         <div class="row"><button class="btn p" id="pa-go">Lancer l'appairage</button><button class="btn" id="pa-stop" style="display:none">Annuler</button></div>
         <div class="res" id="pa-res" style="display:none"></div>
         <div class="row" id="pa-ok" style="display:none"><button class="btn" id="pa-room">Créer la pièce avec ce radiateur</button></div>
@@ -760,6 +761,7 @@ function renderDep(){const st=S.st;
   $("res").textContent=st.result||"Aucun test lancé.";
   $("pa-ctrl").textContent=st.module_id?st.module_id+" (E3 : "+st.ctrl+")":(st.ctrl||"—");$("pa-corr").textContent=st.corr==null?"pas encore mesurée":(st.corr>0?"+":"")+f1(st.corr)+" kHz";
   const pairing=st.pairing>0;$("pa-go").disabled=!st.tx||pairing||st.testing;$("pa-stop").style.display=pairing?"":"none";
+  if(st.f1!=null)$("pa-f1").checked=st.f1;
   $("pa-go").textContent=st.pairing===1?"Appel en cours… "+st.pair_left+" s":st.pairing===2?"Radiateur en cours d'appairage…":"Lancer l'appairage";
   const pr=/^Appairage/.test(st.result||"");$("pa-res").style.display=pr?"":"none";$("pa-res").textContent=st.result||"";
   const known=st.paired&&!st.rooms.some(r=>r.rx===st.paired);$("pa-ok").style.display=known?"":"none";
@@ -787,6 +789,7 @@ $("selE").onchange=$("selR").onchange=e=>{const inp=e.target.id==="selE"?"idE":"
   act("emetteur="+encodeURIComponent($("idE").value)+"&recepteur="+encodeURIComponent($("idR").value))};
 $("idE").onchange=$("idR").onchange=()=>act("emetteur="+encodeURIComponent($("idE").value)+"&recepteur="+encodeURIComponent($("idR").value));
 $("take").onclick=()=>act("reprendre=1");
+$("pa-f1").onchange=e=>act("balises_f1="+(e.target.checked?1:0),"Réglage enregistré");
 $("pa-go").onclick=()=>act("appairer=1","Appairage lancé");$("pa-stop").onclick=()=>act("appairer=0","Appairage annulé");
 $("pa-room").onclick=()=>editRoom(-1,{rx:S.st.paired,tx:""});$("poll").onclick=()=>act("interroger=1","Interrogation lancée");$("replay").onclick=()=>act("rejouer=1","Rejeu lancé");$("cmd").onclick=()=>act("consigne="+encodeURIComponent($("cmd-c").value)+"&mode="+$("cmd-m").value,"Consigne envoyée");
 $("devs").onclick=e=>{const n=e.target.closest("[data-name]");if(n){ask("Nommer l'appareil",n.dataset.name,nameOf(n.dataset.name),v=>act("nom_id="+n.dataset.name+"&nom="+encodeURIComponent(v),"Nom enregistré"));return}
@@ -858,7 +861,7 @@ function demo(path){
   const ms=dms(),dev=(id,to,c,r,cmds,room,set,mode,power,ago)=>({id,to,name:D.names[id]||(D.rooms.find(x=>x.rx===id)?"Radiateur "+D.rooms.find(x=>x.rx===id).name:""),count:c,rssi:r,foff:12.1,cmds,room,set,mode,power,ms:ms-ago*1000});
   const devices=[dev("F11A6571","F14F8B6C",14,-56,["df","01"],20.8,21,8,100,40),dev("F14F8B6C","F11A6571",3,-62,["45"],20.4,21,8,0,300),dev("F12207B4","F14F9C21",9,-79,["df","01"],15.2,7,2,0,95),dev("F14F9C21","F12207B4",2,-74,["45"],19.1,17,3,0,1200)];
   const room=r=>{const d=devices.find(x=>x.id===r.rx);return Object.assign({},r,{temp:d?d.room:null,set:d?d.set:null,mode:d?d.mode:null,power:d?d.power:null,ms:d?d.ms:null,rssi:d?d.rssi:null,tc:21,te:17,th:7,max:30,pw:100,win:true,lost:false,ordre:r.name==="Chambre 2"?0:null,silent:!d&&!!r.rx,cold:!!d&&d.room<(D.cold||5)})};
-  return Promise.resolve({now:ms,version:"0.10.1",module_id:"D04F3A7C",pending:0,keepalive:20,full:true,title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
+  return Promise.resolve({now:ms,version:"0.10.2",module_id:"D04F3A7C",pending:0,keepalive:20,full:true,f1:false,title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
     devices,rooms:D.rooms.map(room),names:D.names,module:{name:"lvi",uptime:108000,heap:118000,wifi:{ssid:"Maison",rssi:-58,ip:"192.168.1.43"},mac:"A0:B7:65:12:34:56",ha:false,maj:{etat:2,actuelle:"0.6.2",derniere:"0.7.0",resume:"Pilotage depuis l'Accueil",lien:"",progression:0,auto:true,depot:"fquillerier/esphome-clevertouch-radio",choix:true,erreur:""}}})}
 // ---------- start
 const q=new URLSearchParams(location.search);

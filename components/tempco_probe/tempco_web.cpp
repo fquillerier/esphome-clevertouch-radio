@@ -337,6 +337,8 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
     err = p->set_room_opts((size_t) atoi(request->arg("piece_opts").c_str()), (float) atof(request->arg("max").c_str()),
                            atoi(request->arg("pw").c_str()), w == "1");
   }
+  if (request->hasArg("balises_f1"))
+    p->set_f1_beacons(request->arg("balises_f1") == "1");
   if (request->hasArg("trames_completes"))
     p->set_full_reports(request->arg("trames_completes") == "1");
   if (request->hasArg("nouvelles")) {

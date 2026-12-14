@@ -129,6 +129,9 @@ void TempcoProbe::setup() {
   if (!this->temps_pref_.load(&this->temps_))
     temps_default(this->temps_);
   memset(this->last_order_, 0xff, sizeof(this->last_order_));
+  this->f1_pref_ = global_preferences->make_preference<uint8_t>(fnv1_hash("tempco_f1beacon"), true);
+  if (!this->f1_pref_.load(&this->f1_beacons_) || this->f1_beacons_ > 1)
+    this->f1_beacons_ = 0;
   this->opts_pref_ = global_preferences->make_preference<RoomOptsStore>(fnv1_hash("tempco_opts"), true);
   if (!this->opts_pref_.load(&this->opts_))
     this->opts_ = RoomOptsStore{};
@@ -525,6 +528,12 @@ std::string TempcoProbe::set_room_opts(size_t room, float max_c, int power, bool
   return "";
 }
 
+void TempcoProbe::set_f1_beacons(bool on) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  this->f1_beacons_ = on ? 1 : 0;
+  this->f1_pref_.save(&this->f1_beacons_);
+}
+
 void TempcoProbe::set_full_reports(bool on) {
   std::lock_guard<std::recursive_mutex> lock(this->mu_);
   this->opts_.full = on ? 1 : 0;
@@ -905,6 +914,7 @@ std::string TempcoProbe::json_state() {
   j += ",\"pending\":" + std::to_string(this->cmd_q_.size());
   j += ",\"keepalive\":" + std::to_string(this->keepalive_min_);
   j += std::string(",\"full\":") + (this->opts_.full ? "true" : "false");
+  j += std::string(",\"f1\":") + (this->f1_beacons_ ? "true" : "false");
   j += ",\"time_ok\":" + std::string(this->epoch_min_() ? "true" : "false");
   j += ",\"auth\":" + std::string(this->auth_set() ? "true" : "false");
   j += ",\"cold\":" + json_num1(this->settings_.cold_c10 / 10.0f);
@@ -1111,6 +1121,9 @@ void TempcoProbe::pairing_tick_() {
     }
     if (this->pair_last_beacon_ms_ == 0 || now - this->pair_last_beacon_ms_ >= 1000) {
       this->pair_last_beacon_ms_ = now;
+      // Without the Touch E3 form (f1, odd n), only the d0 form (even n).
+      if (!this->f1_beacons_ && (this->beacon_n_ & 1))
+        this->beacon_n_ = this->beacon_n_ == 255 ? 2 : this->beacon_n_ + 1;
       this->send_(build_beacon(this->ctrl_id_, this->beacon_n_));
       this->beacon_n_ = this->beacon_n_ == 255 ? 1 : this->beacon_n_ + 1;
     }

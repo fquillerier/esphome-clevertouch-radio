@@ -5,6 +5,11 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.10.2
+- Appairage : appels au format **D0 seulement** par défaut (comme les
+  télécommandes Deco/Delta), une fois par seconde. Les appels au format Touch E3
+  (F14F…) restent disponibles en option (Tests et appairage).
+
 ## 0.10.1
 - Les envois complets du module se présentent comme la **télécommande
   bidirectionnelle** (`8e 0a 24 17`) et non plus comme la 5B ECOD

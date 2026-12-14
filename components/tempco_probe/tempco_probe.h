@@ -170,6 +170,8 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   std::string set_room_opts(size_t room, float max_c, int power, bool window);
   // Reports with the advanced settings (true, default) or short ones.
   void set_full_reports(bool on);
+  // Pairing beacons also in the Touch E3 form (f1); off: d0 form only.
+  void set_f1_beacons(bool on);
   void save_history_now();
 
  protected:
@@ -252,6 +254,8 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint32_t cmd_last_ms_{0};
   RoomTemps temps_{};
   ESPPreferenceObject temps_pref_;
+  uint8_t f1_beacons_{0};
+  ESPPreferenceObject f1_pref_;
   RoomOptsStore opts_{};
   ESPPreferenceObject opts_pref_;
   LinkWatch link_[12];
