@@ -564,7 +564,7 @@ function renderSheet(){
     const stp=d=>{const w=want(r),L=LIM[w.m];if(!L)return;const c=Math.min(L.hi(r),Math.max(L.lo,Math.round((w.c+d)*2)/2));S.pend[sheetRoom]={c,m:w.m,t:Date.now()};
       $("shset").textContent=f1(c)+" °C";clearTimeout(S.stepT);S.stepT=setTimeout(()=>sendRoom(sheetRoom,c,w.m,true),1200)};
     $("shmin").onclick=()=>stp(-0.5);$("shpl").onclick=()=>stp(0.5);advBind(r);boostBind()}
-  $("shx").onclick=closeSheet;$("shh").onclick=()=>{closeSheet();S.hroom=sheetRoom;show("hist")};$("she").onclick=()=>{closeSheet();editRoom(sheetRoom)};
+  $("shx").onclick=closeSheet;$("shh").onclick=()=>{const i=sheetRoom;closeSheet();S.hroom=i;show("hist")};$("she").onclick=()=>{const i=sheetRoom;closeSheet();editRoom(i)};
 }
 // Order sent and not yet confirmed by the radiator: shown instead of its state.
 // Remote's rules: confort 5,5-30 ; eco 5,5-19 and at most confort - 0,5 ; hors gel 5-10.

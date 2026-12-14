@@ -17,6 +17,8 @@ Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section i
 - **Boost** (fiche de la pièce) : 30 min, 1 h ou 2 h à la température max de la
   pièce (mode 04 avec sa minuterie `5b 00 <min>`, comme la grosse
   télécommande), puis retour au mode d'avant. Arrêt possible à tout moment.
+- Correction : « Configurer la pièce » et « Voir l'historique » depuis la fiche
+  d'une pièce ouvraient une page vide.
 - **Test de la sonde** (Tests et appairage) : envoie une température pièce
   fictive, pour savoir si le radiateur règle sur la température de son maître.
 
