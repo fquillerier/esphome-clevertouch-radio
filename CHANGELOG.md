@@ -5,6 +5,13 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.9.1
+- **Liaison entretenue** : comme la télécommande, le module envoie à chaque
+  radiateur un rapport toutes les 4 minutes (même trame que le rapport
+  périodique de la télécommande, sans demande de réponse), avec l'état voulu
+  pour la pièce. Sans cela, le récepteur se mettait à clignoter vite (liaison
+  perdue) au bout d'environ une heure sans consigne.
+
 ## 0.9.0
 - « Réduit » devient **Eco**, partout (Accueil, écoute, Home Assistant).
 - Chaque pièce garde **sa température pour chaque mode**, avec les règles de la

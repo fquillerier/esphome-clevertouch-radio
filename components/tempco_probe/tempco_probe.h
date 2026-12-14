@@ -245,7 +245,12 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint32_t cmd_last_ms_{0};
   RoomTemps temps_{};
   ESPPreferenceObject temps_pref_;
-  uint8_t last_order_[12];  // last mode sent per room (0xff: none since boot)
+  uint8_t last_order_[12];     // last mode sent per room (0xff: none since boot)
+  uint32_t last_tx_ms_[12]{};  // last report sent per room (orders and keep-alives)
+  uint32_t keepalive_ms_{0};
+  // Like the remote: a report every few minutes, else the receiver signals a lost
+  // link (fast blinking, after about an hour).
+  void keepalive_tick_();
   void cmd_tick_();
   // A radiator's report keeps the room's temperature for its mode (set on the
   // radiator or by another remote). Hors gel only if ordered (else: open window).

@@ -188,6 +188,7 @@ void TempcoProbe::setup() {
   this->set_interval("tick", 250, [this]() {
     this->test_tick_();
     this->cmd_tick_();
+    this->keepalive_tick_();
     this->sample_tick_();
     this->pairing_tick_();
     this->mqtt_tick_();
@@ -416,6 +417,7 @@ std::string TempcoProbe::room_command(size_t room, uint8_t mode, float setpoint_
   if (rx != devs.end() && rx->second.has_room)
     room_c = rx->second.room_c;
   this->last_order_[room] = mode;
+  this->last_tx_ms_[room] = millis();
   // A newer order for the same receiver replaces one not sent yet.
   for (auto it = this->cmd_q_.begin(); it != this->cmd_q_.end();) {
     if (it->sent == 0 && get_u32(it->frame, 5) == r.rx_id && it->frame.size() > 9)
@@ -467,6 +469,45 @@ void TempcoProbe::sync_temps_(const std::vector<uint8_t> &p) {
   }
   if (changed)
     this->temps_pref_.save(&this->temps_);
+}
+
+void TempcoProbe::keepalive_tick_() {
+  static const uint32_t PERIOD_MS = 4 * 60 * 1000;
+  uint32_t now = millis();
+  if (now < 60000 || now - this->keepalive_ms_ < 10000)
+    return;
+  this->keepalive_ms_ = now;
+  if (this->tx_switch_ == nullptr || !this->tx_switch_->state || !this->cmd_q_.empty())
+    return;
+  const auto &devs = this->registry_.devices();
+  for (size_t i = 0; i < this->rooms_.n && i < 12; i++) {
+    const RoomCfg &r = this->rooms_.rooms[i];
+    if (r.rx_id == 0 || (this->last_tx_ms_[i] != 0 && now - this->last_tx_ms_[i] < PERIOD_MS))
+      continue;
+    auto rx = devs.find(r.rx_id);
+    bool known = rx != devs.end();
+    // The state the module wants (its last order), else the one the radiator
+    // reports; nothing to say before either is known.
+    uint8_t mode;
+    float set_c;
+    if (this->last_order_[i] != 0xff) {
+      mode = this->last_order_[i];
+      set_c = mode_temp(this->temps_, i, mode) / 10.0f;
+    } else if (known && rx->second.has_setpoint && mode_slot(rx->second.mode) >= 0) {
+      mode = rx->second.mode;
+      set_c = rx->second.setpoint_c;
+    } else {
+      continue;
+    }
+    float room_c = known && rx->second.has_room ? rx->second.room_c : 20.0f;
+    QueuedCmd q;
+    q.frame = build_report(this->remote_id(), r.rx_id, c_to_f10(room_c), c_to_f10(set_c), mode, false);
+    q.times = 1;
+    this->cmd_q_.push_back(q);
+    this->last_tx_ms_[i] = now;
+    ESP_LOGD(TAG, "nouvelles à %s", std::string(r.name, strnlen(r.name, NAME_LEN)).c_str());
+    return;  // one room per pass: the others follow 10 s apart
+  }
 }
 
 void TempcoProbe::queue_poll_(uint32_t rx, uint32_t delay_ms) {

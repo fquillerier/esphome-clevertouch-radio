@@ -178,6 +178,10 @@ int main() {
     std::vector<uint8_t> r2 = hex("1a d03a4ce9 c6 d0e00635 8d 00 01 04 4b 02 cb 8a 03 5c 08 8e 0a 24 17 84 e5");
     std::vector<uint8_t> b2 = build_report(0xd03a4ce9, 0xd0e00635, 0x2cb, 0x35c, 0x08);
     CHECK(b2 == std::vector<uint8_t>(r2.begin() + 1, r2.end()), "build_report auto: %s", hex_bytes(b2).c_str());
+    // Periodic report of the remote (keeps the receiver's link alive).
+    std::vector<uint8_t> r3 = hex("1a d03a4ce9 c6 d0e00635 8d 00 00 00 4b 02 b0 8a 03 0b 00 8e 0a 24 17 8d 7f");
+    std::vector<uint8_t> b3 = build_report(0xd03a4ce9, 0xd0e00635, 0x2b0, 0x30b, 0x00, false);
+    CHECK(b3 == std::vector<uint8_t>(r3.begin() + 1, r3.end()), "build_report periodic: %s", hex_bytes(b3).c_str());
     // Receiver reports: the first one after power-up says 60 °C (ignored); the
     // heating counter (da) gives the power.
     std::vector<uint8_t> first =

@@ -85,8 +85,11 @@ bool build_command(const std::vector<uint8_t> &tmpl, uint32_t from, uint32_t to,
                    std::vector<uint8_t> &out);
 // A remote's report (8d) for a Deco/Delta receiver, like the bidirectional
 // remote: "8d 00 01 aa 4b <room> 8a <setpoint> <mode> 8e 0a 24 17", aa = 04 in
-// the programme modes. The 01 asks the receiver to answer with its state (df).
-std::vector<uint8_t> build_report(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode);
+// the programme modes. The 01 asks the receiver to answer with its state (df);
+// the remote's periodic reports (every few minutes, keeping the link alive) have
+// 00 there: ask = false.
+std::vector<uint8_t> build_report(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode,
+                                  bool ask = true);
 // A controller ID in the E3's range, from the last two MAC bytes
 // (radiators ignore some IDs; f14fxxxx is accepted).
 uint32_t controller_id_from_mac(uint8_t mac4, uint8_t mac5);
