@@ -51,10 +51,10 @@ h1{font-size:22px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;te
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:30;display:none}.scrim.on{display:block}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;background:var(--card);border-radius:24px 24px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom));max-width:480px;margin:0 auto;transform:translateY(105%);transition:transform .25s;max-height:92vh;overflow-y:auto}
 .sheet.on{transform:none}
-details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}details.adv summary{cursor:pointer;font-weight:600;display:flex;justify-content:space-between;gap:8px;list-style:none}
+details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}details.adv summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:8px;list-style:none}
 details.adv summary::-webkit-details-marker{display:none}details.adv summary:after{content:"›";transition:.2s}details.adv[open] summary:after{transform:rotate(90deg)}
-details.adv summary .m{margin-left:auto;font-weight:400;color:var(--muted);font-size:13px}
-.step.mini{margin:0;gap:6px}.step.mini button{width:34px;height:34px;font-size:18px}.step.mini b{font-size:16px;min-width:70px}
+details.adv summary .m{margin-left:auto;font-weight:400;color:var(--muted);font-size:12px;text-align:right}
+.step.mini{display:flex !important;margin:0;gap:6px;flex:none !important;width:auto}.step.mini>*{flex:none !important}.step.mini button{width:34px;height:34px;font-size:18px}.step.mini b{font-size:16px;min-width:0;width:76px;flex:none;text-align:center}
 .grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 10px}
 .sh{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.sh h2{margin:0;font-size:20px}
 .close{border:0;background:var(--bg);color:var(--text);width:34px;height:34px;border-radius:50%;font-size:18px;cursor:pointer}
@@ -561,8 +561,8 @@ const LIM={0:{lo:5.5,hi:r=>r.max!=null?r.max:30,txt:r=>"Confort : 5,5 à "+f1(r.
 // Advanced settings, like on the remote: maximum temperature (kept by the
 // module), power limit and open-window detection (sent to the radiator).
 function advBlock(r){if(r.max==null)return"";const o=S.adv[sheetRoom];
-  return '<details class="adv"'+(S.advOpen?" open":"")+' id="adv"><summary>Réglages avancés<span class="m">'+f1(r.max)+" °C max · "+r.pw+" % · fenêtre "+(r.win?"oui":"non")+"</span></summary>"+
-   '<div class="row" style="justify-content:space-between;margin-top:10px"><span>Température max</span><div class="step mini"><button id="axm">−</button><b id="axv">'+f1(o?o.max:r.max)+' °C</b><button class="pl" id="axp">+</button></div></div>'+
+  return '<details class="adv"'+(S.advOpen?" open":"")+' id="adv"><summary><span style="white-space:nowrap">Réglages avancés</span><span class="m">'+f1(r.max)+" °C max · "+r.pw+" % · fenêtre "+(r.win?"oui":"non")+"</span></summary>"+
+   '<div class="row" style="justify-content:space-between;flex-wrap:nowrap;margin-top:10px"><span style="white-space:nowrap">Température max</span><div class="step mini"><button id="axm">−</button><b id="axv">'+f1(o?o.max:r.max)+' °C</b><button class="pl" id="axp">+</button></div></div>'+
    '<p class="note" style="margin:2px 0 10px">Plafond de la consigne confort (5,5 à 30 °C), appliqué par le module comme par la télécommande.</p>'+
    '<div class="lbl" style="margin:0 0 6px">Limitation de puissance</div><div class="seg" id="apw">'+[55,70,100].map(v=>'<button data-v="'+v+'"'+(r.pw===v?' class="sel"':"")+">"+v+" %</button>").join("")+"</div>"+
    '<p class="note" style="margin:6px 0 10px">Le radiateur chauffe au plus à cette part de sa puissance.</p>'+
