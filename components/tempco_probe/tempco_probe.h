@@ -1,7 +1,7 @@
 #pragma once
 
 // Listening and link-test tool for Purmo / LVI / Radson / Finimetal 868 MHz
-// devices (Touch E3 family, TempCo RF Control remotes and their receivers).
+// devices (TempCo RF Control / Deco-Delta remotes and their receivers).
 //
 // It only listens, decodes and lists what it hears. Two tests transmit, and
 // only while "Autoriser l'émission" is on (always off after a restart):
@@ -135,6 +135,8 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   // Test: one report with a made-up room temperature (does the radiator
   // regulate on the temperature its master sends?).
   std::string test_room_temp(size_t room, float temp_c);
+  // Asks the room's radiator for its state.
+  std::string room_poll(size_t room);
   // The radiator's functions and the probe correction (Configurer la pièce).
   void set_room_caps(size_t room, bool window, bool power, float offset_c);
   size_t room_count() const { return this->rooms_.n; }
@@ -158,7 +160,7 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void set_crc(bool on);
   void set_tx(bool on);
   void select_preset(size_t index);
-  // Pairing as a Touch E3: beacons for 2 min, accepts the first join request.
+  // Pairing like the remotes: calls for 2 min, accepts the first join request.
   void start_pairing();
   void cancel_pairing(const char *why);
   uint32_t controller_id() const { return this->ctrl_id_; }
@@ -177,8 +179,9 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   // Advanced settings of a room: maximum temperature (°C), power limit (55, 70,
   // 100 %), open-window detection. Sent at once to the radiator. "" or an error.
   std::string set_room_opts(size_t room, float max_c, int power, bool window);
-  // Pairing beacons also in the Touch E3 form (f1); off: d0 form only.
-  void set_f1_beacons(bool on);
+  // Home page: rooms order ("2,0,1"), hidden rooms (bit i), elements shown
+  // (bit 0 summary, 1 house mode, 2 alerts).
+  void set_layout(const std::string &order, uint16_t hidden, uint8_t elems);
   void save_history_now();
 
  protected:
@@ -263,8 +266,14 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint32_t cmd_last_ms_{0};
   RoomTemps temps_{};
   ESPPreferenceObject temps_pref_;
-  uint8_t f1_beacons_{0};
-  ESPPreferenceObject f1_pref_;
+  struct HomeLayout {
+    uint8_t n{0};
+    uint8_t order[12]{};
+    uint16_t hidden{0};
+    uint8_t elems{7};
+  };
+  HomeLayout layout_{};
+  ESPPreferenceObject layout_pref_;
   RoomOptsStore opts_{};
   ESPPreferenceObject opts_pref_;
   LinkWatch link_[12];

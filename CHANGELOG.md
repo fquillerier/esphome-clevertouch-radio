@@ -5,6 +5,26 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.13.0
+- **Présentation reprise du spa** (même feuille de style) : en-tête avec état et
+  heure, menu Plus en groupes (Chauffage, Module, Assistance), pages avec bouton
+  retour, la pièce s'ouvre en page complète (anneau, réglage, boost, réglages
+  avancés, 24 h).
+- **Affichage de l'accueil** (Plus) : nom affiché, **ordre des pièces**, pièces
+  masquées, éléments affichés (résumé, mode de la maison, alertes). Enregistré
+  dans le module, pour tous les téléphones.
+- **Icône fenêtre** sur la tuile quand la détection est cochée pour la pièce ;
+  bleue, tuile encadrée, quand une fenêtre ouverte est détectée.
+- **Radiateur sans réponse** : après 10 min sans nouvelles (3 rapports
+  manqués), tuile grisée « Sans nouvelles · 14 min », bandeau, et sur la page de
+  la pièce valeurs grisées avec leur heure et bouton « Lui demander son état ».
+  « Liaison perdue » en orange. Le capteur Home Assistant « radiateur muet »
+  passe aussi à 10 min (au lieu de 30).
+- **Dépannage protégé par le code 0000**, comme le spa, avec Verrouiller.
+- **Références Touch E3 supprimées** : identifiant F1 et réglages radio retirés
+  de l'application et de l'export, appairage uniquement comme les
+  télécommandes, option des balises Touch E3 retirée.
+
 ## 0.12.0
 - **Fonctions du radiateur** (Configurer la pièce) : détection fenêtre ouverte
   et limitation de puissance, à cocher seulement si le radiateur les prend en

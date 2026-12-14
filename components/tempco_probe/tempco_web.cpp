@@ -343,8 +343,11 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
     err = p->set_room_opts((size_t) atoi(request->arg("piece_opts").c_str()), (float) atof(request->arg("max").c_str()),
                            atoi(request->arg("pw").c_str()), w == "1");
   }
-  if (request->hasArg("balises_f1"))
-    p->set_f1_beacons(request->arg("balises_f1") == "1");
+  if (request->hasArg("interroger_piece"))
+    err = p->room_poll((size_t) atoi(request->arg("interroger_piece").c_str()));
+  if (request->hasArg("accueil"))
+    p->set_layout(request->arg("ordre").c_str(), (uint16_t) atoi(request->arg("masque").c_str()),
+                  (uint8_t) atoi(request->arg("elems").c_str()));
   if (request->hasArg("boost"))
     err = p->room_boost((size_t) atoi(request->arg("boost").c_str()), atoi(request->arg("min").c_str()));
   if (request->hasArg("test_sonde"))

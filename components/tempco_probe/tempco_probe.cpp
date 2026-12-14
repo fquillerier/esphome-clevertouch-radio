@@ -31,14 +31,13 @@ static const uint32_t SUMMARY_LOG_MS = 300000;
 // Pairing: the E3 beacons once a second and accepts a join request ~530 ms
 // after it (docs/PROTOCOL.md, Pairing).
 static const uint32_t PAIRING_MS = 120000;
-static const uint32_t ACCEPT_DELAY_MS = 530;  // Touch E3
 // The Deco/Delta remote accepts ~90 ms after the join request, and once more
 // after the receiver's 01.
 static const uint32_t D0_ACCEPT_MS = 80;
 // History saved in flash at most this often (and on shutdown).
 static const uint32_t HIST_SAVE_MS = 1800000;
 // A radiator not heard for this long is "silent" (they report every 2.5-4 min).
-static const uint32_t SILENT_MS = 1800000;
+static const uint32_t SILENT_MS = 600000;  // 10 min: 3 reports missed
 static const uint32_t MQTT_STATE_MS = 60000;
 
 // ---------------------------------------------------------------------------
@@ -90,12 +89,10 @@ void ProbeButton::press_action() {
 // Radio settings
 
 const std::vector<Preset> &TempcoProbe::presets() {
-  // The first one is the E3's (docs/PROTOCOL.md) and the one in the YAML.
+  // The first one is the radiators' (docs/PROTOCOL.md) and the one in the YAML.
   static const std::vector<Preset> P = {
-      {"E3 : 868,35 MHz, 38,4 kBd", 868.35e6f, 38383.0f, 19.04e3f},
-      {"868,30 MHz, 38,4 kBd", 868.30e6f, 38383.0f, 19.04e3f},
-      {"868,35 MHz, 19,2 kBd", 868.35e6f, 19200.0f, 19.04e3f},
-      {"868,30 MHz, 9,6 kBd", 868.30e6f, 9600.0f, 19.04e3f},
+      {"868,35 MHz, 38,4 kBd", 868.35e6f, 38383.0f, 19.04e3f}, {"868,30 MHz, 38,4 kBd", 868.30e6f, 38383.0f, 19.04e3f},
+      {"868,35 MHz, 19,2 kBd", 868.35e6f, 19200.0f, 19.04e3f}, {"868,30 MHz, 9,6 kBd", 868.30e6f, 9600.0f, 19.04e3f},
       {"868,30 MHz, 4,8 kBd", 868.30e6f, 4800.0f, 19.04e3f},
   };
   return P;
@@ -132,9 +129,9 @@ void TempcoProbe::setup() {
   if (!this->temps_pref_.load(&this->temps_))
     temps_default(this->temps_);
   memset(this->last_order_, 0xff, sizeof(this->last_order_));
-  this->f1_pref_ = global_preferences->make_preference<uint8_t>(fnv1_hash("tempco_f1beacon"), true);
-  if (!this->f1_pref_.load(&this->f1_beacons_) || this->f1_beacons_ > 1)
-    this->f1_beacons_ = 0;
+  this->layout_pref_ = global_preferences->make_preference<HomeLayout>(fnv1_hash("tempco_layout"), true);
+  if (!this->layout_pref_.load(&this->layout_))
+    this->layout_ = HomeLayout{};
   this->opts_pref_ = global_preferences->make_preference<RoomOptsStore>(fnv1_hash("tempco_opts2"), true);
   if (!this->opts_pref_.load(&this->opts_))
     this->opts_ = RoomOptsStore{};
@@ -274,7 +271,7 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
   if (cmd == 0x8d)
     this->last_report_ = p;
   const uint32_t d0_id = 0xd0000000 | (this->ctrl_id_ & 0x00ffffff);
-  bool to_us = to == this->ctrl_id_ || to == d0_id;
+  bool to_us = to == d0_id;
   if (this->pair_ == PAIR_JOINED && this->pair_as_ == d0_id && from == this->pair_rx_ && to == d0_id) {
     // Deco/Delta receivers (one-way): they repeat their request until accepted,
     // then confirm with 01.
@@ -289,8 +286,8 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
       std::vector<uint8_t> acc = build_accept(d0_id, from);
       this->set_timeout("accept", D0_ACCEPT_MS, [this, acc]() { this->send_(acc); });
     }
-  } else if (this->pair_ == PAIR_BEACON && cmd == 0x00 && to_us && from != this->ctrl_id_ && from != d0_id) {
-    // Join request: accept it like the E3, ~530 ms later, as the ID it answered.
+  } else if (this->pair_ == PAIR_BEACON && cmd == 0x00 && to == d0_id && from != d0_id) {
+    // Join request: accept it like the remote, ~80 ms later.
     this->pair_ = PAIR_JOINED;
     this->pair_rx_ = from;
     this->pair_as_ = to;
@@ -298,7 +295,7 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
     this->pair_acc_ms_ = now;
     this->pair_polled_ = false;
     std::vector<uint8_t> acc = build_accept(to, from);
-    uint32_t delay = to == d0_id ? D0_ACCEPT_MS : ACCEPT_DELAY_MS;
+    uint32_t delay = D0_ACCEPT_MS;
     this->set_timeout("accept", delay, [this, acc]() { this->send_(acc); });
     this->set_result_("Appairage : " + id_text(from) + " demande à rejoindre, acceptation envoyée…");
     ESP_LOGI(TAG, "appairage : demande de %s, acceptation dans %u ms", id_text(from).c_str(), (unsigned) delay);
@@ -307,12 +304,6 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
              id_text(to).c_str());
     this->set_result_("Appairage : " + id_text(from) + " est en mode appairage (il était lié à " + id_text(to) +
                       "), en attente de sa demande…");
-  } else if (this->pair_ == PAIR_JOINED && from == this->pair_rx_ && to == this->ctrl_id_ && cmd == 0xdf) {
-    this->pair_ = PAIR_NONE;
-    this->paired_rx_ = from;
-    this->set_ids(id_text(this->ctrl_id_), id_text(from));
-    this->set_result_("Appairage réussi : premier rapport de " + id_text(from) + " reçu. " + text);
-    ESP_LOGI(TAG, "appairage réussi : %s", text.c_str());
   }
   if (this->test_ != TEST_NONE && from == this->test_to_) {
     char buf[32];
@@ -516,6 +507,16 @@ void TempcoProbe::boost_tick_() {
     }
 }
 
+std::string TempcoProbe::room_poll(size_t room) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  if (room >= this->rooms_.n || this->rooms_.rooms[room].rx_id == 0)
+    return "pas de radiateur associé à cette pièce";
+  if (this->tx_switch_ == nullptr || !this->tx_switch_->state)
+    return "émission désactivée";
+  this->queue_poll_(this->rooms_.rooms[room].rx_id, 0);
+  return "";
+}
+
 std::string TempcoProbe::test_room_temp(size_t room, float temp_c) {
   std::lock_guard<std::recursive_mutex> lock(this->mu_);
   if (room >= this->rooms_.n || room >= 12)
@@ -658,10 +659,27 @@ float TempcoProbe::shown_c_(size_t i, float raw_c) const {
   return i < 12 ? raw_c + this->opts_.r[i].offset_c10 / 10.0f : raw_c;
 }
 
-void TempcoProbe::set_f1_beacons(bool on) {
+void TempcoProbe::set_layout(const std::string &order, uint16_t hidden, uint8_t elems) {
   std::lock_guard<std::recursive_mutex> lock(this->mu_);
-  this->f1_beacons_ = on ? 1 : 0;
-  this->f1_pref_.save(&this->f1_beacons_);
+  HomeLayout l;
+  l.n = 0;
+  size_t k = 0;
+  while (k < order.size() && l.n < 12) {
+    int v = atoi(order.c_str() + k);
+    bool dup = false;
+    for (size_t m = 0; m < l.n; m++)
+      dup |= l.order[m] == v;
+    if (v >= 0 && v < 12 && !dup)
+      l.order[l.n++] = (uint8_t) v;
+    size_t c = order.find(',', k);
+    if (c == std::string::npos)
+      break;
+    k = c + 1;
+  }
+  l.hidden = hidden & 0x0fff;
+  l.elems = elems & 0x07;
+  this->layout_ = l;
+  this->layout_pref_.save(&this->layout_);
 }
 
 void TempcoProbe::set_keepalive_min(uint8_t m) {
@@ -948,6 +966,17 @@ bool TempcoProbe::delete_room(size_t index) {
   }
   this->temps_pref_.save(&this->temps_);
   this->opts_pref_.save(&this->opts_);
+  // The home layout follows too.
+  HomeLayout l = this->layout_;
+  this->layout_.n = 0;
+  for (size_t k = 0; k < l.n; k++) {
+    if (l.order[k] == index)
+      continue;
+    this->layout_.order[this->layout_.n++] = l.order[k] > index ? l.order[k] - 1 : l.order[k];
+  }
+  uint16_t low = l.hidden & ((1u << index) - 1), high = (l.hidden >> (index + 1)) << index;
+  this->layout_.hidden = (low | high) & 0x0fff;
+  this->layout_pref_.save(&this->layout_);
   this->save_rooms_();
   this->mqtt_was_connected_ = false;  // publish the discovery again
   return true;
@@ -1040,7 +1069,11 @@ std::string TempcoProbe::json_state() {
   j += ",\"module_id\":" + json_str(id_text(this->remote_id()));
   j += ",\"pending\":" + std::to_string(this->cmd_q_.size());
   j += ",\"keepalive\":" + std::to_string(this->keepalive_min_);
-  j += std::string(",\"f1\":") + (this->f1_beacons_ ? "true" : "false");
+  j += ",\"layout\":{\"order\":[";
+  for (size_t k = 0; k < this->layout_.n; k++)
+    j += (k ? "," : "") + std::to_string(this->layout_.order[k]);
+  j += "],\"hidden\":" + std::to_string(this->layout_.hidden) + ",\"elems\":" + std::to_string(this->layout_.elems) +
+       "}";
   j += ",\"time_ok\":" + std::string(this->epoch_min_() ? "true" : "false");
   j += ",\"auth\":" + std::string(this->auth_set() ? "true" : "false");
   j += ",\"cold\":" + json_num1(this->settings_.cold_c10 / 10.0f);
@@ -1193,7 +1226,7 @@ std::string TempcoProbe::json_history(int room, uint32_t hours) {
 }
 
 // ---------------------------------------------------------------------------
-// Pairing as a Touch E3
+// Pairing, like the remotes
 
 void TempcoProbe::start_pairing() {
   if (this->tx_switch_ == nullptr || !this->tx_switch_->state) {
@@ -1266,38 +1299,15 @@ void TempcoProbe::pairing_tick_() {
     }
     if (this->pair_last_beacon_ms_ == 0 || now - this->pair_last_beacon_ms_ >= 1000) {
       this->pair_last_beacon_ms_ = now;
-      if (this->f1_beacons_) {
-        // Touch E3 beacons (option).
-        this->send_(build_beacon(this->ctrl_id_, this->beacon_n_));
-        this->beacon_n_ = this->beacon_n_ == 255 ? 1 : this->beacon_n_ + 1;
-      } else {
-        // The call of the Deco/Delta remotes.
-        this->send_(build_call(0xd0000000 | (this->ctrl_id_ & 0x00ffffff)));
-      }
+      // The call of the Deco/Delta remotes.
+      this->send_(build_call(0xd0000000 | (this->ctrl_id_ & 0x00ffffff)));
     }
     return;
   }
-  uint32_t since = now - this->pair_join_ms_;
-  if (this->pair_as_ != this->ctrl_id_) {
-    // One-way receiver: no report will come. Its 01 ends the pairing; if it
-    // stays silent, the accept was probably heard.
-    if (since > 15000)
-      this->finish_pairing_(false);
-    return;
-  }
-  // Joined: the first report usually follows within ~2 s; otherwise ask once.
-  if (!this->pair_polled_ && since > 3000) {
-    this->pair_polled_ = true;
-    this->send_(build_poll(this->ctrl_id_, this->pair_rx_));
-  }
-  if (since > 30000) {
-    this->pair_ = PAIR_NONE;
-    this->paired_rx_ = this->pair_rx_;
-    this->set_ids(id_text(this->ctrl_id_), id_text(this->pair_rx_));
-    this->set_result_("Appairage probable de " + id_text(this->pair_rx_) +
-                      " : demande acceptée, mais pas encore de rapport. Il devrait arriver avec son rapport "
-                      "régulier (2,5 à 4 min) ; sinon, recommencez.");
-  }
+  // Joined: the receiver's 01 ends the pairing; if it stays silent, the accept
+  // was probably heard.
+  if (now - this->pair_join_ms_ > 15000)
+    this->finish_pairing_(false);
 }
 
 // Average offset of the frames heard (signal - tuned): after 8 frames the first
