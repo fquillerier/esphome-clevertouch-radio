@@ -303,8 +303,14 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
       err = "puissance entre 0 et 5000 W";
     else if ((!rx_s.empty() && rx == 0) || (!tx_s.empty() && tx == 0))
       err = "identifiant invalide (8 caractères hexadécimaux)";
-    else
-      this->defer([p, index, name, watts, rx, tx]() { p->save_room(index, name, (uint16_t) watts, rx, tx); });
+    else {
+      bool cw = request->arg("p_cw") == "1", cp = request->arg("p_cp") == "1";
+      float off = (float) atof(request->arg("p_off").c_str());
+      this->defer([p, index, name, watts, rx, tx, cw, cp, off]() {
+        if (p->save_room(index, name, (uint16_t) watts, rx, tx))
+          p->set_room_caps(index < 0 ? p->room_count() - 1 : (size_t) index, cw, cp, off);
+      });
+    }
   }
   if (request->hasArg("suppr_piece")) {
     size_t i = (size_t) atoi(request->arg("suppr_piece").c_str());
@@ -339,8 +345,10 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
   }
   if (request->hasArg("balises_f1"))
     p->set_f1_beacons(request->arg("balises_f1") == "1");
-  if (request->hasArg("trames_completes"))
-    p->set_full_reports(request->arg("trames_completes") == "1");
+  if (request->hasArg("boost"))
+    err = p->room_boost((size_t) atoi(request->arg("boost").c_str()), atoi(request->arg("min").c_str()));
+  if (request->hasArg("test_sonde"))
+    err = p->test_room_temp((size_t) atoi(request->arg("test_sonde").c_str()), (float) atof(request->arg("t").c_str()));
   if (request->hasArg("nouvelles")) {
     int m = atoi(request->arg("nouvelles").c_str());
     if (m < 0 || m > 60)

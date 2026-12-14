@@ -129,6 +129,15 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   // otherwise it becomes the room's temperature for that mode, after the rules.
   std::string room_command(size_t room, uint8_t mode, float setpoint_c = -1.0f);
   std::string house_command(uint8_t mode);
+  // Boost (mode 04 at the room's maximum, with its timer) for `minutes`, then
+  // back to the mode before; minutes <= 0 stops it.
+  std::string room_boost(size_t room, int minutes);
+  // Test: one report with a made-up room temperature (does the radiator
+  // regulate on the temperature its master sends?).
+  std::string test_room_temp(size_t room, float temp_c);
+  // The radiator's functions and the probe correction (Configurer la pièce).
+  void set_room_caps(size_t room, bool window, bool power, float offset_c);
+  size_t room_count() const { return this->rooms_.n; }
   // The ID the Deco/Delta receivers know the module by (d0 + the last 3 bytes).
   uint32_t remote_id() const { return 0xd0000000 | (this->ctrl_id_ & 0x00ffffff); }
   void take_latest_link();
@@ -168,8 +177,6 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   // Advanced settings of a room: maximum temperature (°C), power limit (55, 70,
   // 100 %), open-window detection. Sent at once to the radiator. "" or an error.
   std::string set_room_opts(size_t room, float max_c, int power, bool window);
-  // Reports with the advanced settings (true, default) or short ones.
-  void set_full_reports(bool on);
   // Pairing beacons also in the Touch E3 form (f1); off: d0 form only.
   void set_f1_beacons(bool on);
   void save_history_now();
@@ -261,6 +268,11 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   RoomOptsStore opts_{};
   ESPPreferenceObject opts_pref_;
   LinkWatch link_[12];
+  uint32_t boost_until_ms_[12]{};
+  uint8_t boost_prev_[12]{};
+  void boost_tick_();
+  void queue_order_(size_t room, uint8_t mode, float setpoint_c);
+  float shown_c_(size_t i, float raw_c) const;
   uint32_t asked_ms_[12]{};  // last frame sent to the room's radiator (its answers aren't reports)
   // The report for room i, with or without the advanced settings.
   std::vector<uint8_t> report_(size_t i, uint32_t rx, float room_c, float set_c, uint8_t mode, bool ask);

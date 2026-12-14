@@ -5,6 +5,21 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.12.0
+- **Fonctions du radiateur** (Configurer la pièce) : détection fenêtre ouverte
+  et limitation de puissance, à cocher seulement si le radiateur les prend en
+  charge (décochées par défaut). Sans elles, le module envoie la trame courte de
+  la télécommande simple. Le réglage global « Envoyer les réglages avancés »
+  disparaît. Les réglages avancés des pièces repartent des valeurs par défaut.
+- **Correction de la sonde** par pièce (−3 à +3 °C) : ajoutée à la température
+  affichée, à l'historique, aux alertes et à Home Assistant. La régulation du
+  radiateur n'est pas touchée.
+- **Boost** (fiche de la pièce) : 30 min, 1 h ou 2 h à la température max de la
+  pièce (mode 04 avec sa minuterie `5b 00 <min>`, comme la grosse
+  télécommande), puis retour au mode d'avant. Arrêt possible à tout moment.
+- **Test de la sonde** (Tests et appairage) : envoie une température pièce
+  fictive, pour savoir si le radiateur règle sur la température de son maître.
+
 ## 0.11.0
 - **Appairage comme la télécommande Deco/Delta** (capture du 14/12/2026) : le
   module appelle une fois par seconde avec `<module> c6 d0000000 00 00` (au lieu

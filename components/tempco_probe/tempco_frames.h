@@ -110,6 +110,11 @@ std::vector<uint8_t> build_report(uint32_t from, uint32_t to, uint16_t room_f10,
 // needs the reports: 17 by default.
 std::vector<uint8_t> build_report_full(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode,
                                        bool ask, uint8_t power_pct, bool window, uint8_t kind = 0x17);
+// The same layout with optional tags: power < 0 leaves out e1, window < 0
+// leaves out bb, boost_min < 0 leaves out "5b 00 <minutes>" (the timer of the
+// boost: mode 04, seen with 29 and 10 min on 14/12/2026).
+std::vector<uint8_t> build_report_opts(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode,
+                                       bool ask, int power_pct, int window, int boost_min, uint8_t kind = 0x17);
 // A controller ID in the E3's range, from the last two MAC bytes
 // (radiators ignore some IDs; f14fxxxx is accepted).
 uint32_t controller_id_from_mac(uint8_t mac4, uint8_t mac5);

@@ -80,17 +80,21 @@ int mode_slot(uint8_t mode);
 int16_t set_mode_temp(RoomTemps &rt, size_t room, uint8_t mode, int16_t tenths, int16_t max_c10 = 300);
 int16_t mode_temp(const RoomTemps &rt, size_t room, uint8_t mode);
 
-// Advanced settings per room, like those of the remote with advanced settings.
-// The power limit (55, 70 or 100 %) and the open-window detection go to the
-// radiator in each report; the maximum temperature (5.5-30 °C) stays in the
-// module, like on the remote, which only caps the setpoints it offers.
+// Settings per room. The radiator's functions (caps) say what it supports:
+// open-window detection and power limit (55, 70 or 100 %) go to it in each
+// report only when ticked; without any, the module sends the short report of the
+// bidirectional remote. The maximum temperature (5.5-30 °C) and the probe
+// correction are applied by the module, for every radiator.
+static const uint8_t CAP_WINDOW = 0x01;
+static const uint8_t CAP_POWER = 0x02;
 struct RoomOpts {
   int16_t max_c10{300};
   uint8_t power{100};
   uint8_t window{1};
+  uint8_t caps{0};
+  int8_t offset_c10{0};  // probe correction, -30..30 (added to the temperature shown)
 };
 struct RoomOptsStore {
-  uint8_t full{1};  // 1: reports with these settings (5B layout); 0: short reports
   RoomOpts r[12]{};
 };
 // 55, 70 or 100: the remote's choices, the nearest one.

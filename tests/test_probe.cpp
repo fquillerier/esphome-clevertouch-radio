@@ -230,6 +230,19 @@ int main() {
     CHECK(describe(p70).find("limite de puissance 70 %") != std::string::npos, "%s", describe(p70).c_str());
   }
 
+  // Boost of the remote with advanced settings (14/12/2026): mode 04, 30 °C,
+  // timer 29 min in tag 5b.
+  {
+    std::vector<uint8_t> b = hex("2d d03a135e c6 d0e00635 8d 00 01 04 8a 03 5c 04 4b 02 d4 3b 00 8e 0a 24 5f 45 00 00 "
+                                 "e1 00 64 00 00 5b 00 1d 0e 00 bb 81 00 00 1b 38");
+    CHECK(app_crc_ok(b), "boost frame CRC");
+    CHECK(build_report_opts(0xd03a135e, 0xd0e00635, 0x2d4, 0x35c, 4, true, 100, 1, 29, 0x5f) ==
+              std::vector<uint8_t>(b.begin() + 1, b.end()),
+          "boost frame");
+    std::vector<uint8_t> bare = build_report_opts(0xd04fb7d8, 0xd0e00635, 0x2d4, 0x35c, 4, true, -1, -1, 30);
+    CHECK(bare.size() == 36 && bare[29] == 0x5b && bare[31] == 30, "boost without power/window tags");
+  }
+
   // Pairing by the bidirectional remote (14/12/2026): its call and its accept.
   {
     std::vector<uint8_t> call = hex("0d d03a4ce9 c6 d0000000 00 00 91 85");
