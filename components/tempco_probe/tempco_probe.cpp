@@ -129,6 +129,9 @@ void TempcoProbe::setup() {
   if (!this->temps_pref_.load(&this->temps_))
     temps_default(this->temps_);
   memset(this->last_order_, 0xff, sizeof(this->last_order_));
+  this->keepalive_pref_ = global_preferences->make_preference<uint8_t>(fnv1_hash("tempco_keepalive"), true);
+  if (!this->keepalive_pref_.load(&this->keepalive_min_) || this->keepalive_min_ > 60)
+    this->keepalive_min_ = 20;
   this->settings_pref_ = global_preferences->make_preference<Settings>(fnv1_hash("tempco_settings"), true);
   if (!this->rooms_pref_.load(&this->rooms_) || this->rooms_.n > MAX_ROOMS)
     this->rooms_ = RoomsStore{};
@@ -471,10 +474,16 @@ void TempcoProbe::sync_temps_(const std::vector<uint8_t> &p) {
     this->temps_pref_.save(&this->temps_);
 }
 
+void TempcoProbe::set_keepalive_min(uint8_t m) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  this->keepalive_min_ = m > 60 ? 60 : m;
+  this->keepalive_pref_.save(&this->keepalive_min_);
+}
+
 void TempcoProbe::keepalive_tick_() {
-  static const uint32_t PERIOD_MS = 4 * 60 * 1000;
+  const uint32_t PERIOD_MS = (uint32_t) this->keepalive_min_ * 60000UL;
   uint32_t now = millis();
-  if (now < 60000 || now - this->keepalive_ms_ < 10000)
+  if (this->keepalive_min_ == 0 || now < 60000 || now - this->keepalive_ms_ < 10000)
     return;
   this->keepalive_ms_ = now;
   if (this->tx_switch_ == nullptr || !this->tx_switch_->state || !this->cmd_q_.empty())
@@ -502,7 +511,7 @@ void TempcoProbe::keepalive_tick_() {
     float room_c = known && rx->second.has_room ? rx->second.room_c : 20.0f;
     QueuedCmd q;
     q.frame = build_report(this->remote_id(), r.rx_id, c_to_f10(room_c), c_to_f10(set_c), mode, false);
-    q.times = 1;
+    q.times = 2;  // twice, 0.5 s apart, like the remote
     this->cmd_q_.push_back(q);
     this->last_tx_ms_[i] = now;
     ESP_LOGD(TAG, "nouvelles à %s", std::string(r.name, strnlen(r.name, NAME_LEN)).c_str());
@@ -810,6 +819,7 @@ std::string TempcoProbe::json_state() {
   j += ",\"ctrl\":" + json_str(id_text(this->ctrl_id_));
   j += ",\"module_id\":" + json_str(id_text(this->remote_id()));
   j += ",\"pending\":" + std::to_string(this->cmd_q_.size());
+  j += ",\"keepalive\":" + std::to_string(this->keepalive_min_);
   j += ",\"time_ok\":" + std::string(this->epoch_min_() ? "true" : "false");
   j += ",\"auth\":" + std::string(this->auth_set() ? "true" : "false");
   j += ",\"cold\":" + json_num1(this->settings_.cold_c10 / 10.0f);

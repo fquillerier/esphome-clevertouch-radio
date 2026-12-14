@@ -163,6 +163,8 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   bool save_mqtt(bool enabled, const std::string &host, uint16_t port, const std::string &user, const std::string &pass,
                  bool keep_pass);
   void set_cold_threshold(float c);
+  // Minutes between the reports keeping each radiator's link alive (0: never).
+  void set_keepalive_min(uint8_t m);
   void save_history_now();
 
  protected:
@@ -248,6 +250,8 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint8_t last_order_[12];     // last mode sent per room (0xff: none since boot)
   uint32_t last_tx_ms_[12]{};  // last report sent per room (orders and keep-alives)
   uint32_t keepalive_ms_{0};
+  uint8_t keepalive_min_{20};
+  ESPPreferenceObject keepalive_pref_;
   // Like the remote: a report every few minutes, else the receiver signals a lost
   // link (fast blinking, after about an hour).
   void keepalive_tick_();

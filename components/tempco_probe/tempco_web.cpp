@@ -332,6 +332,13 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
       });
     }
   }
+  if (request->hasArg("nouvelles")) {
+    int m = atoi(request->arg("nouvelles").c_str());
+    if (m < 0 || m > 60)
+      err = "entre 0 et 60 minutes";
+    else
+      p->set_keepalive_min((uint8_t) m);
+  }
   if (request->hasArg("seuil")) {
     float c = strtof(request->arg("seuil").c_str(), nullptr);
     this->defer([p, c]() { p->set_cold_threshold(c); });

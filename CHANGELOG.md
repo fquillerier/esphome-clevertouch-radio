@@ -5,6 +5,12 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.9.2
+- Liaison entretenue : intervalle **réglable** (Plus › Pièces : 5, 10, 15, 20,
+  30 min ou jamais), **20 min par défaut** (un tiers du délai d'environ une
+  heure observé), et chaque rapport est envoyé **2 fois** à 0,5 s d'intervalle,
+  comme la télécommande.
+
 ## 0.9.1
 - **Liaison entretenue** : comme la télécommande, le module envoie à chaque
   radiateur un rapport toutes les 4 minutes (même trame que le rapport

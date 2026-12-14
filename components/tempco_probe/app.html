@@ -215,6 +215,9 @@ dialog .row{justify-content:flex-end;margin-top:12px}
     <div class="card"><div class="lbl">Pièces et radiateurs <span class="m" id="nrooms"></span></div><div id="plist"></div>
       <div class="row" style="margin-top:12px"><button class="btn p" id="addroom">Ajouter une pièce</button></div></div>
     <p class="note" style="margin:0 6px">Chaque pièce relie un radiateur (son récepteur) et, s'il y en a une, sa télécommande. Les identifiants se trouvent dans Dépannage › Appareils entendus. La puissance sert au calcul de l'énergie.</p>
+    <div class="card" style="margin-top:12px"><div class="lbl">Liaison avec les radiateurs</div>
+      <div class="row" style="justify-content:space-between"><span>Nouvelles envoyées toutes les</span><select id="keepalive"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="0">jamais</option></select></div>
+      <p class="note" style="margin:8px 0 0">Comme la télécommande, le module rappelle son état à chaque radiateur (2 fois, à 0,5 s d'intervalle), sans rien changer à son réglage. Sans nouvelles pendant environ une heure, le récepteur clignote vite (liaison perdue) tout en gardant son dernier réglage. « Jamais » sert seulement à mesurer ce délai.</p></div>
   </section>
 
   <!-- Plus › Pièce (édition) -->
@@ -463,13 +466,16 @@ async function tick(){
 setInterval(tick,DEMO?4000:2500);
 
 // ---------- rendering: common
+function renderKeep(){const s=$("keepalive");if(!s||document.activeElement===s||S.st.keepalive==null)return;
+  const v=String(S.st.keepalive);if(![...s.options].some(o=>o.value===v))s.insertAdjacentHTML("beforeend",'<option value="'+v+'">'+v+" min</option>");s.value=v}
+$("keepalive").onchange=e=>act("nouvelles="+e.target.value,"Réglage enregistré");
 function renderAll(){
   const st=S.st;
   $("dot").className="dot"+(S.online?(S.paused&&S.view==="dep"?" pause":" live"):"");
   $("conn").textContent=S.online?(S.paused&&S.view==="dep"?"en pause":"Connecté · "+tstr(Date.now())):"module injoignable";
   if(!st)return;
   $("title").textContent=S.view==="dep"?"Dépannage":st.title;document.title=st.title;
-  renderHome();renderPlus();if(sheetRoom!=null)renderSheet();
+  renderHome();renderPlus();renderKeep();if(sheetRoom!=null)renderSheet();
   if(S.view==="dep")renderDep();
   if(S.view==="pieces")renderPieces();
 }
@@ -826,7 +832,7 @@ function demo(path){
   const ms=dms(),dev=(id,to,c,r,cmds,room,set,mode,power,ago)=>({id,to,name:D.names[id]||(D.rooms.find(x=>x.rx===id)?"Radiateur "+D.rooms.find(x=>x.rx===id).name:""),count:c,rssi:r,foff:12.1,cmds,room,set,mode,power,ms:ms-ago*1000});
   const devices=[dev("F11A6571","F14F8B6C",14,-56,["df","01"],20.8,21,8,100,40),dev("F14F8B6C","F11A6571",3,-62,["45"],20.4,21,8,0,300),dev("F12207B4","F14F9C21",9,-79,["df","01"],15.2,7,2,0,95),dev("F14F9C21","F12207B4",2,-74,["45"],19.1,17,3,0,1200)];
   const room=r=>{const d=devices.find(x=>x.id===r.rx);return Object.assign({},r,{temp:d?d.room:null,set:d?d.set:null,mode:d?d.mode:null,power:d?d.power:null,ms:d?d.ms:null,rssi:d?d.rssi:null,tc:21,te:17,th:7,ordre:r.name==="Chambre 2"?0:null,silent:!d&&!!r.rx,cold:!!d&&d.room<(D.cold||5)})};
-  return Promise.resolve({now:ms,version:"0.6.2",module_id:"D04F3A7C",pending:0,title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
+  return Promise.resolve({now:ms,version:"0.9.2",module_id:"D04F3A7C",pending:0,keepalive:20,title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
     devices,rooms:D.rooms.map(room),names:D.names,module:{name:"lvi",uptime:108000,heap:118000,wifi:{ssid:"Maison",rssi:-58,ip:"192.168.1.43"},mac:"A0:B7:65:12:34:56",ha:false,maj:{etat:2,actuelle:"0.6.2",derniere:"0.7.0",resume:"Pilotage depuis l'Accueil",lien:"",progression:0,auto:true,depot:"fquillerier/esphome-clevertouch-radio",choix:true,erreur:""}}})}
 // ---------- start
 const q=new URLSearchParams(location.search);
