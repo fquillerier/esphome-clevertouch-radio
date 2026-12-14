@@ -332,6 +332,13 @@ void TempcoWeb::handle_action_(AsyncWebServerRequest *request) {
       });
     }
   }
+  if (request->hasArg("piece_opts")) {
+    std::string w = request->arg("win");
+    err = p->set_room_opts((size_t) atoi(request->arg("piece_opts").c_str()), (float) atof(request->arg("max").c_str()),
+                           atoi(request->arg("pw").c_str()), w == "1");
+  }
+  if (request->hasArg("trames_completes"))
+    p->set_full_reports(request->arg("trames_completes") == "1");
   if (request->hasArg("nouvelles")) {
     int m = atoi(request->arg("nouvelles").c_str());
     if (m < 0 || m > 60)

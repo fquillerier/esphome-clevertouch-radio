@@ -61,6 +61,13 @@ struct Decoded {
   // Deco/Delta receivers: "df 00 xx ff 40", bit 0 of ff = heating now.
   bool has_heating{false};
   bool heating{false};
+  // Deco/Delta remotes (8d from a d0 sender): "e1 00 pp 00 00", the power limit
+  // chosen in the advanced settings (55, 70 or 100 %), and "bb ww 00 00", bit 0
+  // of ww = open-window detection on.
+  bool has_limit{false};
+  uint8_t limit_pct{0};
+  bool has_window{false};
+  bool window{false};
 };
 Decoded decode(const std::vector<uint8_t> &p);
 // One line in French, e.g.
@@ -90,6 +97,12 @@ bool build_command(const std::vector<uint8_t> &tmpl, uint32_t from, uint32_t to,
 // 00 there: ask = false.
 std::vector<uint8_t> build_report(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode,
                                   bool ask = true);
+// The same report in the layout of the remote with advanced settings (5B ECOD):
+// "8d 00 01 04 8a <setpoint> <mode> 4b <room> 3b 00 8e 0a 24 5f 45 00 00
+// e1 00 <power %> 00 00 0e 00 bb <80|81> 00 00", carrying the power limit and
+// the open-window detection (81: on).
+std::vector<uint8_t> build_report_full(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode,
+                                       bool ask, uint8_t power_pct, bool window);
 // A controller ID in the E3's range, from the last two MAC bytes
 // (radiators ignore some IDs; f14fxxxx is accepted).
 uint32_t controller_id_from_mac(uint8_t mac4, uint8_t mac5);

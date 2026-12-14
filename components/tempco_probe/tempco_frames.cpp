@@ -184,6 +184,12 @@ Decoded decode(const std::vector<uint8_t> &p) {
       d.has_setpoint = true;
       d.setpoint_c = f10_to_c(p[at] << 8 | p[at + 1]);
       d.mode = p[at + 2];
+    } else if (tag == 0xe1 && n == 4 && d.cmd == 0x8d && (d.from >> 24) == 0xd0) {
+      d.has_limit = true;
+      d.limit_pct = p[at + 1];
+    } else if (tag == 0xbb && n == 3 && d.cmd == 0x8d && (d.from >> 24) == 0xd0) {
+      d.has_window = true;
+      d.window = (p[at] & 0x01) != 0;
     } else if (tag == 0xe1 && n == 4) {
       d.has_power = true;
       d.power_pct = p[at + 2];
@@ -230,6 +236,10 @@ std::string describe(const std::vector<uint8_t> &p) {
     parts.push_back("consigne " + c_text(d.setpoint_c) + " °C (" + mode_name(d.mode) + ")");
   if (d.has_power)
     parts.push_back("puissance " + std::to_string(d.power_pct) + " %");
+  if (d.has_limit)
+    parts.push_back("limite de puissance " + std::to_string(d.limit_pct) + " %");
+  if (d.has_window)
+    parts.push_back(d.window ? "détection fenêtre active" : "détection fenêtre désactivée");
   if (d.changed_on_device)
     parts.push_back("modifié sur l'appareil");
   if (d.has_clock) {
@@ -329,6 +339,22 @@ std::vector<uint8_t> build_report(uint32_t from, uint32_t to, uint16_t room_f10,
   e.insert(e.end(), {0x4b, (uint8_t) (room_f10 >> 8), (uint8_t) (room_f10 & 0xff)});
   e.insert(e.end(), {0x8a, (uint8_t) (set_f10 >> 8), (uint8_t) (set_f10 & 0xff), mode});
   e.insert(e.end(), {0x8e, 0x0a, 0x24, 0x17});
+  add_crc(e);
+  return e;
+}
+
+std::vector<uint8_t> build_report_full(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode,
+                                       bool ask, uint8_t power_pct, bool window) {
+  std::vector<uint8_t> e;
+  put_u32(e, from);
+  e.push_back(0xc6);
+  put_u32(e, to);
+  e.insert(e.end(), {0x8d, 0x00, (uint8_t) (ask ? 0x01 : 0x00), 0x04});
+  e.insert(e.end(), {0x8a, (uint8_t) (set_f10 >> 8), (uint8_t) (set_f10 & 0xff), mode});
+  e.insert(e.end(), {0x4b, (uint8_t) (room_f10 >> 8), (uint8_t) (room_f10 & 0xff)});
+  e.insert(e.end(), {0x3b, 0x00, 0x8e, 0x0a, 0x24, 0x5f, 0x45, 0x00, 0x00});
+  e.insert(e.end(), {0xe1, 0x00, power_pct, 0x00, 0x00, 0x0e, 0x00});
+  e.insert(e.end(), {0xbb, (uint8_t) (window ? 0x81 : 0x80), 0x00, 0x00});
   add_crc(e);
   return e;
 }

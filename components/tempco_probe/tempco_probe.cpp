@@ -129,6 +129,9 @@ void TempcoProbe::setup() {
   if (!this->temps_pref_.load(&this->temps_))
     temps_default(this->temps_);
   memset(this->last_order_, 0xff, sizeof(this->last_order_));
+  this->opts_pref_ = global_preferences->make_preference<RoomOptsStore>(fnv1_hash("tempco_opts"), true);
+  if (!this->opts_pref_.load(&this->opts_))
+    this->opts_ = RoomOptsStore{};
   this->keepalive_pref_ = global_preferences->make_preference<uint8_t>(fnv1_hash("tempco_keepalive"), true);
   if (!this->keepalive_pref_.load(&this->keepalive_min_) || this->keepalive_min_ > 60)
     this->keepalive_min_ = 20;
@@ -226,6 +229,20 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
   this->ring_.push(p, now, rssi, freq_offset / 1000.0f);
   this->sync_temps_(p);
   this->counts_dirty_ = true;
+  if (is_e3_layout(p) && app_crc_ok(p) && p[10] == 0xdf) {
+    uint32_t from = get_u32(p, 1);
+    for (size_t i = 0; i < this->rooms_.n && i < 12; i++) {
+      if (this->rooms_.rooms[i].rx_id != from)
+        continue;
+      bool was = this->link_[i].lost();
+      this->link_[i].report(now, this->asked_ms_[i] != 0 && now - this->asked_ms_[i] < 5000);
+      if (this->link_[i].lost() && !was) {
+        ESP_LOGW(TAG, "%s : le radiateur signale une liaison perdue, rappel immédiat",
+                 std::string(this->rooms_.rooms[i].name, strnlen(this->rooms_.rooms[i].name, NAME_LEN)).c_str());
+        this->last_tx_ms_[i] = 0;  // the keep-alive sends at its next pass
+      }
+    }
+  }
 
   std::string text = describe(p);
   ESP_LOGI(TAG, "%s", text.c_str());
@@ -409,7 +426,7 @@ std::string TempcoProbe::room_command(size_t room, uint8_t mode, float setpoint_
     return "mode non pris en charge";
   if (setpoint_c >= 0.0f && mode != 1) {
     int16_t before = mode_temp(this->temps_, room, mode);
-    set_mode_temp(this->temps_, room, mode, (int16_t) lroundf(setpoint_c * 10.0f));
+    set_mode_temp(this->temps_, room, mode, (int16_t) lroundf(setpoint_c * 10.0f), this->max_of_(room));
     if (before != mode_temp(this->temps_, room, mode) || mode == 0)
       this->temps_pref_.save(&this->temps_);
   }
@@ -429,7 +446,7 @@ std::string TempcoProbe::room_command(size_t room, uint8_t mode, float setpoint_
       ++it;
   }
   QueuedCmd q;
-  q.frame = build_report(this->remote_id(), r.rx_id, c_to_f10(room_c), c_to_f10(setpoint_c), mode);
+  q.frame = this->report_(room, r.rx_id, room_c, setpoint_c, mode, true);
   this->cmd_q_.push_back(q);
   // Then its state, to confirm at once (it otherwise reports every 3 min).
   this->queue_poll_(r.rx_id, 2000);
@@ -466,12 +483,52 @@ void TempcoProbe::sync_temps_(const std::vector<uint8_t> &p) {
       continue;
     int16_t v = (int16_t) lroundf(d.setpoint_c * 10.0f);
     if (mode_temp(this->temps_, i, d.mode) != v) {
-      set_mode_temp(this->temps_, i, d.mode, v);
+      set_mode_temp(this->temps_, i, d.mode, v, this->max_of_(i));
       changed = true;
     }
   }
   if (changed)
     this->temps_pref_.save(&this->temps_);
+}
+
+std::vector<uint8_t> TempcoProbe::report_(size_t i, uint32_t rx, float room_c, float set_c, uint8_t mode, bool ask) {
+  if (this->opts_.full == 0 || i >= 12)
+    return build_report(this->remote_id(), rx, c_to_f10(room_c), c_to_f10(set_c), mode, ask);
+  const RoomOpts &o = this->opts_.r[i];
+  return build_report_full(this->remote_id(), rx, c_to_f10(room_c), c_to_f10(set_c), mode, ask, power_step(o.power),
+                           o.window != 0);
+}
+
+std::string TempcoProbe::set_room_opts(size_t room, float max_c, int power, bool window) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  if (room >= this->rooms_.n || room >= 12)
+    return "pièce inconnue";
+  if (!(max_c >= 5.5f && max_c <= 30.0f))
+    return "température max entre 5,5 et 30 °C";
+  RoomOpts &o = this->opts_.r[room];
+  int16_t conf = this->temps_.t[room][SLOT_CONFORT];
+  set_max_temp(this->temps_, o, room, (int16_t) lroundf(max_c * 10.0f));
+  bool radio = o.power != power_step(power) || (o.window != 0) != window;
+  o.power = power_step(power);
+  o.window = window ? 1 : 0;
+  this->opts_pref_.save(&this->opts_);
+  bool capped = conf != this->temps_.t[room][SLOT_CONFORT];
+  if (capped)
+    this->temps_pref_.save(&this->temps_);
+  // Tell the radiator now: its last order again (capped if needed), else its own
+  // state through the keep-alive.
+  if (radio || (capped && this->last_order_[room] == 0x00)) {
+    if (this->last_order_[room] != 0xff)
+      return this->room_command(room, this->last_order_[room]);
+    this->last_tx_ms_[room] = 0;
+  }
+  return "";
+}
+
+void TempcoProbe::set_full_reports(bool on) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  this->opts_.full = on ? 1 : 0;
+  this->opts_pref_.save(&this->opts_);
 }
 
 void TempcoProbe::set_keepalive_min(uint8_t m) {
@@ -510,7 +567,7 @@ void TempcoProbe::keepalive_tick_() {
     }
     float room_c = known && rx->second.has_room ? rx->second.room_c : 20.0f;
     QueuedCmd q;
-    q.frame = build_report(this->remote_id(), r.rx_id, c_to_f10(room_c), c_to_f10(set_c), mode, false);
+    q.frame = this->report_(i, r.rx_id, room_c, set_c, mode, false);
     q.times = 2;  // twice, 0.5 s apart, like the remote
     this->cmd_q_.push_back(q);
     this->last_tx_ms_[i] = now;
@@ -597,6 +654,12 @@ void TempcoProbe::send_(const std::vector<uint8_t> &frame) {
     std::vector<uint8_t> with_len = frame;
     with_len.insert(with_len.begin(), (uint8_t) frame.size());
     this->ring_.push(with_len, millis(), 0.0f, 0.0f);
+    if (frame.size() >= 9) {
+      uint32_t to = get_u32(with_len, 6);
+      for (size_t i = 0; i < this->rooms_.n && i < 12; i++)
+        if (this->rooms_.rooms[i].rx_id == to)
+          this->asked_ms_[i] = millis();
+    }
   }
 }
 
@@ -728,6 +791,27 @@ bool TempcoProbe::delete_room(size_t index) {
     return false;
   this->history_.drop_room((uint8_t) index);
   this->hist_dirty_ = true;
+  // The per-room settings follow their room.
+  for (size_t i = index; i + 1 < 12; i++) {
+    memcpy(this->temps_.t[i], this->temps_.t[i + 1], sizeof(this->temps_.t[i]));
+    this->opts_.r[i] = this->opts_.r[i + 1];
+    this->last_order_[i] = this->last_order_[i + 1];
+    this->last_tx_ms_[i] = this->last_tx_ms_[i + 1];
+    this->asked_ms_[i] = this->asked_ms_[i + 1];
+    this->link_[i] = this->link_[i + 1];
+  }
+  if (index < 12) {
+    RoomTemps def;
+    temps_default(def);
+    memcpy(this->temps_.t[11], def.t[11], sizeof(def.t[11]));
+    this->opts_.r[11] = RoomOpts{};
+    this->last_order_[11] = 0xff;
+    this->last_tx_ms_[11] = 0;
+    this->asked_ms_[11] = 0;
+    this->link_[11] = LinkWatch{};
+  }
+  this->temps_pref_.save(&this->temps_);
+  this->opts_pref_.save(&this->opts_);
   this->save_rooms_();
   this->mqtt_was_connected_ = false;  // publish the discovery again
   return true;
@@ -820,6 +904,7 @@ std::string TempcoProbe::json_state() {
   j += ",\"module_id\":" + json_str(id_text(this->remote_id()));
   j += ",\"pending\":" + std::to_string(this->cmd_q_.size());
   j += ",\"keepalive\":" + std::to_string(this->keepalive_min_);
+  j += std::string(",\"full\":") + (this->opts_.full ? "true" : "false");
   j += ",\"time_ok\":" + std::string(this->epoch_min_() ? "true" : "false");
   j += ",\"auth\":" + std::string(this->auth_set() ? "true" : "false");
   j += ",\"cold\":" + json_num1(this->settings_.cold_c10 / 10.0f);
@@ -893,13 +978,16 @@ std::string TempcoProbe::json_state() {
       j += ",\"tc\":" + json_num1(this->temps_.t[i][SLOT_CONFORT] / 10.0f) +
            ",\"te\":" + json_num1(this->temps_.t[i][SLOT_ECO] / 10.0f) +
            ",\"th\":" + json_num1(this->temps_.t[i][SLOT_HORS_GEL] / 10.0f) +
-           ",\"ordre\":" + (this->last_order_[i] == 0xff ? std::string("null") : std::to_string(this->last_order_[i]));
+           ",\"ordre\":" + (this->last_order_[i] == 0xff ? std::string("null") : std::to_string(this->last_order_[i])) +
+           ",\"max\":" + json_num1(this->opts_.r[i].max_c10 / 10.0f) +
+           ",\"pw\":" + std::to_string(power_step(this->opts_.r[i].power)) +
+           ",\"win\":" + (this->opts_.r[i].window ? "true" : "false");
     }
     j += ",\"ms\":" + (has_rx ? std::to_string(rx->second.last_ms) : std::string("null"));
     j += ",\"rssi\":" + (has_rx ? json_num1(rx->second.rssi) : std::string("null"));
     RoomAlert al = this->alert_of_(i, now);
     j += std::string(",\"silent\":") + (al.silent ? "true" : "false") + ",\"cold\":" + (al.cold ? "true" : "false") +
-         "}";
+         ",\"lost\":" + (al.lost ? "true" : "false") + "}";
   }
   j += "],\"names\":{";
   for (size_t i = 0; i < this->names_.n; i++)
@@ -1139,8 +1227,10 @@ RoomAlert TempcoProbe::alert_of_(size_t i, uint32_t now) {
   const auto &devs = this->registry_.devices();
   auto rx = devs.find(r.rx_id);
   bool heard = r.rx_id != 0 && rx != devs.end();
-  return room_alert(r.rx_id != 0, heard, heard ? now - rx->second.last_ms : 0, heard && rx->second.has_room,
-                    heard ? rx->second.room_c : 0, this->settings_.cold_c10 / 10.0f, now, SILENT_MS);
+  RoomAlert a = room_alert(r.rx_id != 0, heard, heard ? now - rx->second.last_ms : 0, heard && rx->second.has_room,
+                           heard ? rx->second.room_c : 0, this->settings_.cold_c10 / 10.0f, now, SILENT_MS);
+  a.lost = i < 12 && heard && !a.silent && this->link_[i].lost();
+  return a;
 }
 
 void TempcoProbe::set_cold_threshold(float c) {
@@ -1222,6 +1312,7 @@ void TempcoProbe::mqtt_tick_() {
            ",\"unit_of_meas\":\"%\",\"stat_cla\":\"measurement\",\"ic\":\"mdi:radiator\""},
           {"binary_sensor", "silent", "radiateur muet", ",\"dev_cla\":\"problem\",\"pl_on\":\"ON\",\"pl_off\":\"OFF\""},
           {"binary_sensor", "cold", "température basse", ",\"dev_cla\":\"cold\",\"pl_on\":\"ON\",\"pl_off\":\"OFF\""},
+          {"binary_sensor", "lost", "liaison perdue", ",\"dev_cla\":\"problem\",\"pl_on\":\"ON\",\"pl_off\":\"OFF\""},
       };
       for (size_t i = 0; i < MAX_ROOMS; i++) {
         for (const Ent &e : ENTS) {
@@ -1262,6 +1353,7 @@ void TempcoProbe::mqtt_tick_() {
                      ",\"set\":" + num_or_null(d && d->has_setpoint, d ? d->setpoint_c : 0) +
                      ",\"power\":" + (d && d->has_power ? std::to_string(d->power) : std::string("null")) +
                      ",\"silent\":\"" + (al.silent ? "ON" : "OFF") + "\",\"cold\":\"" + (al.cold ? "ON" : "OFF") +
+                     "\",\"lost\":\"" + (al.lost ? "ON" : "OFF") +
                      "\",\"mode\":" + (d && d->has_setpoint ? std::to_string(d->mode) : std::string("null")) +
                      ",\"watts\":" + std::to_string(r.watts) + ",\"heard_s\":" +
                      (rx != devs.end() ? std::to_string((now - rx->second.last_ms) / 1000) : std::string("null")) + "}";

@@ -147,6 +147,43 @@ int main() {
     CHECK(set_mode_temp(rt, 0, 8, 200) == 0 && set_mode_temp(rt, 12, 0, 200) == 0, "invalid");
   }
 
+  // Maximum temperature and power limit (advanced settings of the remote).
+  {
+    RoomTemps rt;
+    temps_default(rt);
+    RoomOpts o;
+    set_mode_temp(rt, 1, 0, 240);
+    CHECK(set_max_temp(rt, o, 1, 220) == 220 && mode_temp(rt, 1, 0) == 220, "max caps confort");
+    CHECK(set_mode_temp(rt, 1, 0, 250, o.max_c10) == 220, "confort above max refused");
+    CHECK(set_max_temp(rt, o, 1, 175) == 175 && mode_temp(rt, 1, 3) == 160, "eco below max - 0.5 stays");
+    CHECK(set_max_temp(rt, o, 1, 160) == 160 && mode_temp(rt, 1, 0) == 160 && mode_temp(rt, 1, 3) == 155,
+          "eco follows max");
+    CHECK(set_max_temp(rt, o, 1, 500) == 300 && set_max_temp(rt, o, 1, 0) == 55, "max 5.5-30");
+    CHECK(power_step(55) == 55 && power_step(70) == 70 && power_step(100) == 100 && power_step(0) == 55 &&
+              power_step(80) == 70 && power_step(90) == 100,
+          "power steps");
+  }
+
+  // Lost link: reports every 3 min (three frames 1 s apart), then every minute.
+  {
+    LinkWatch w;
+    uint32_t t = 10000;
+    for (int k = 0; k < 5; k++, t += 180000)
+      for (int f = 0; f < 3; f++)
+        w.report(t + f * 1000, false);
+    CHECK(!w.lost(), "3-min reports: link ok");
+    w.report(t, true);  // answers to the module don't count
+    w.report(t + 30000, true);
+    CHECK(!w.lost(), "answers ignored");
+    t += 60000;
+    for (int k = 0; k < 3; k++, t += 60000)
+      w.report(t, false);
+    CHECK(w.lost(), "1-min reports: link lost");
+    t += 120000;
+    w.report(t, false);
+    CHECK(!w.lost(), "back to 3 min: link ok");
+  }
+
   printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

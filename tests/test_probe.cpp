@@ -202,6 +202,32 @@ int main() {
     CHECK(idle.crc_ok && idle.has_heating && !idle.heating && idle.heat_s == 0x099d && idle.has_room, "df idle");
   }
 
+  // Remote with advanced settings (14/12/2026): window detection off then on,
+  // power limit 70 % then 100 %; the module's frame must be the same, byte for byte.
+  {
+    std::vector<uint8_t> off = hex("2a d03a135e c6 d0e00635 8d 00 01 04 8a 02 96 00 4b 03 41 3b 00 8e 0a 24 5f 45 00 "
+                                   "00 e1 00 64 00 00 0e 00 bb 80 00 00 de 63");
+    std::vector<uint8_t> on = hex("2a d03a135e c6 d0e00635 8d 00 01 04 8a 02 96 00 4b 03 43 3b 00 8e 0a 24 5f 45 00 "
+                                  "00 e1 00 64 00 00 0e 00 bb 81 00 00 ac 41");
+    std::vector<uint8_t> p70 = hex("2a d03a135e c6 d0e00635 8d 00 01 04 8a 02 96 00 4b 03 30 3b 00 8e 0a 24 5f 45 00 "
+                                   "00 e1 00 46 00 00 0e 00 bb 80 00 00 35 24");
+    std::vector<uint8_t> p55 = hex("2a d03a135e c6 d0e00635 8d 00 01 04 8a 02 96 00 4b 03 2b 3b 00 8e 0a 24 5f 45 00 "
+                                   "00 e1 00 37 00 00 0e 00 bb 80 00 00 f5 9c");
+    auto body = [](const std::vector<uint8_t> &f) { return std::vector<uint8_t>(f.begin() + 1, f.end()); };
+    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x341, 0x296, 0, true, 100, false) == body(off),
+          "full report, window off");
+    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x343, 0x296, 0, true, 100, true) == body(on),
+          "full report, window on");
+    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x330, 0x296, 0, true, 70, false) == body(p70),
+          "full report 70 %%");
+    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x32b, 0x296, 0, true, 55, false) == body(p55),
+          "full report 55 %%");
+    Decoded a = decode(on), b = decode(p70);
+    CHECK(a.has_window && a.window && a.has_limit && a.limit_pct == 100 && !a.has_power, "decode window on");
+    CHECK(b.has_window && !b.window && b.limit_pct == 70, "decode limit 70");
+    CHECK(describe(p70).find("limite de puissance 70 %") != std::string::npos, "%s", describe(p70).c_str());
+  }
+
   printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

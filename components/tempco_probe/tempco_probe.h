@@ -165,6 +165,11 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void set_cold_threshold(float c);
   // Minutes between the reports keeping each radiator's link alive (0: never).
   void set_keepalive_min(uint8_t m);
+  // Advanced settings of a room: maximum temperature (°C), power limit (55, 70,
+  // 100 %), open-window detection. Sent at once to the radiator. "" or an error.
+  std::string set_room_opts(size_t room, float max_c, int power, bool window);
+  // Reports with the advanced settings (true, default) or short ones.
+  void set_full_reports(bool on);
   void save_history_now();
 
  protected:
@@ -247,6 +252,13 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   uint32_t cmd_last_ms_{0};
   RoomTemps temps_{};
   ESPPreferenceObject temps_pref_;
+  RoomOptsStore opts_{};
+  ESPPreferenceObject opts_pref_;
+  LinkWatch link_[12];
+  uint32_t asked_ms_[12]{};  // last frame sent to the room's radiator (its answers aren't reports)
+  // The report for room i, with or without the advanced settings.
+  std::vector<uint8_t> report_(size_t i, uint32_t rx, float room_c, float set_c, uint8_t mode, bool ask);
+  int16_t max_of_(size_t i) const { return i < 12 ? this->opts_.r[i].max_c10 : 300; }
   uint8_t last_order_[12];     // last mode sent per room (0xff: none since boot)
   uint32_t last_tx_ms_[12]{};  // last report sent per room (orders and keep-alives)
   uint32_t keepalive_ms_{0};

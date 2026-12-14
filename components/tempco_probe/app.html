@@ -51,6 +51,10 @@ h1{font-size:22px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;te
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:30;display:none}.scrim.on{display:block}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;background:var(--card);border-radius:24px 24px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom));max-width:480px;margin:0 auto;transform:translateY(105%);transition:transform .25s;max-height:92vh;overflow-y:auto}
 .sheet.on{transform:none}
+details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}details.adv summary{cursor:pointer;font-weight:600;display:flex;justify-content:space-between;gap:8px;list-style:none}
+details.adv summary::-webkit-details-marker{display:none}details.adv summary:after{content:"›";transition:.2s}details.adv[open] summary:after{transform:rotate(90deg)}
+details.adv summary .m{margin-left:auto;font-weight:400;color:var(--muted);font-size:13px}
+.step.mini{margin:0;gap:6px}.step.mini button{width:34px;height:34px;font-size:18px}.step.mini b{font-size:16px;min-width:70px}
 .grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 10px}
 .sh{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.sh h2{margin:0;font-size:20px}
 .close{border:0;background:var(--bg);color:var(--text);width:34px;height:34px;border-radius:50%;font-size:18px;cursor:pointer}
@@ -217,7 +221,9 @@ dialog .row{justify-content:flex-end;margin-top:12px}
     <p class="note" style="margin:0 6px">Chaque pièce relie un radiateur (son récepteur) et, s'il y en a une, sa télécommande. Les identifiants se trouvent dans Dépannage › Appareils entendus. La puissance sert au calcul de l'énergie.</p>
     <div class="card" style="margin-top:12px"><div class="lbl">Liaison avec les radiateurs</div>
       <div class="row" style="justify-content:space-between"><span>Nouvelles envoyées toutes les</span><select id="keepalive"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="0">jamais</option></select></div>
-      <p class="note" style="margin:8px 0 0">Comme la télécommande, le module rappelle son état à chaque radiateur (2 fois, à 0,5 s d'intervalle), sans rien changer à son réglage. Sans nouvelles pendant environ une heure, le récepteur clignote vite (liaison perdue) tout en gardant son dernier réglage. « Jamais » sert seulement à mesurer ce délai.</p></div>
+      <p class="note" style="margin:8px 0 0">Comme la télécommande, le module rappelle son état à chaque radiateur (2 fois, à 0,5 s d'intervalle), sans rien changer à son réglage. Sans nouvelles pendant environ une heure, le récepteur clignote vite (liaison perdue) tout en gardant son dernier réglage. « Jamais » sert seulement à mesurer ce délai.</p>
+      <div class="row" style="justify-content:space-between;margin-top:12px"><span>Envoyer les réglages avancés</span><label class="sw"><input type="checkbox" id="fullrep"><span></span></label></div>
+      <p class="note" style="margin:8px 0 0">Limitation de puissance et détection fenêtre ouverte, dans chaque envoi, comme la télécommande à réglages avancés. Désactivé : envois courts, comme la télécommande simple (le radiateur garde alors ses derniers réglages).</p></div>
   </section>
 
   <!-- Plus › Pièce (édition) -->
@@ -419,7 +425,7 @@ const COLORS=["#0f6b5f","#c2561f","#2563c9","#7a4cc2","#d4a017","#c2362c","#1f8a
 const MODE={0:["Confort","comfort"],1:["Arrêt","off"],2:["Hors gel","frost"],3:["Eco","eco"],4:["Minuterie","comfort"],8:["Prog. · Confort","comfort"],11:["Prog. · Eco","eco"],16:["Manuel","comfort"]};
 const modeOf=m=>m==null?null:(MODE[m]||["Mode "+m,""]);
 const CMD={"19":"demande de rapport","df":"rapport d'état","45":"consigne envoyée","01":"accusé","00":"appairage"};
-const S={pend:{},comfort:{},st:null,clock:0,frames:[],marks:[],seq:0,paused:false,filter:"all",dev:null,raw:false,prev:{},view:"home",hist:null,hroom:"all",hh:24,histAt:0,dtab:"ecoute",editIdx:-1,online:false};
+const S={adv:{},advOpen:false,pend:{},comfort:{},st:null,clock:0,frames:[],marks:[],seq:0,paused:false,filter:"all",dev:null,raw:false,prev:{},view:"home",hist:null,hroom:"all",hh:24,histAt:0,dtab:"ecoute",editIdx:-1,online:false};
 function toast(m){const t=$("toast");t.textContent=m;t.classList.add("v");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("v"),2200)}
 // module millis -> local time
 function at(ms){return Date.now()-((S.st?S.st.now:0)+(Date.now()-S.clock)-ms)}
@@ -466,9 +472,10 @@ async function tick(){
 setInterval(tick,DEMO?4000:2500);
 
 // ---------- rendering: common
-function renderKeep(){const s=$("keepalive");if(!s||document.activeElement===s||S.st.keepalive==null)return;
+function renderKeep(){const f=$("fullrep");if(f&&S.st.full!=null)f.checked=S.st.full;const s=$("keepalive");if(!s||document.activeElement===s||S.st.keepalive==null)return;
   const v=String(S.st.keepalive);if(![...s.options].some(o=>o.value===v))s.insertAdjacentHTML("beforeend",'<option value="'+v+'">'+v+" min</option>");s.value=v}
 $("keepalive").onchange=e=>act("nouvelles="+e.target.value,"Réglage enregistré");
+$("fullrep").onchange=e=>act("trames_completes="+(e.target.checked?1:0),"Réglage enregistré");
 function renderAll(){
   const st=S.st;
   $("dot").className="dot"+(S.online?(S.paused&&S.view==="dep"?" pause":" live"):"");
@@ -484,6 +491,7 @@ function renderAll(){
 function alertList(){const st=S.st,out=[];
   st.rooms.forEach(r=>{if(r.cold)out.push("<b>"+esc(r.name)+"</b> : "+f1(r.temp)+" °C, sous le seuil de "+f1(st.cold)+" °C.");
     if(windowOpen(r))out.push("<b>"+esc(r.name)+"</b> : fenêtre ouverte, radiateur en hors gel le temps de l'aération.");
+    if(r.lost)out.push("<b>"+esc(r.name)+"</b> : le radiateur signale une liaison perdue (rapports chaque minute). Le module lui renvoie son état.");
     if(r.silent)out.push("<b>"+esc(r.name)+"</b> : "+(r.ms==null?"radiateur jamais entendu depuis le démarrage du module.":"pas de nouvelles depuis "+agoTxt(r.ms)+"."))});
   return out}
 function roomState(r){
@@ -535,21 +543,39 @@ function renderSheet(){
    (r.rx?'<div class="seg" id="shm">'+[[0,"Confort"],[3,"Eco"],[2,"Hors gel"],[1,"Arrêt"]].map(x=>'<button data-m="'+x[0]+'"'+(curMode(r)===x[0]?' class="sel"':"")+">"+x[1]+"</button>").join("")+"</div>"+
    '<div class="step'+(LIM[curMode(r)]?"":" off")+'"><button id="shmin">−</button><b id="shset">'+(curMode(r)===1?"Arrêt":f1(want(r).c)+" °C")+'</b><button class="pl" id="shpl">+</button></div>'+
    (LIM[curMode(r)]?'<p class="note" style="margin:0">'+LIM[curMode(r)].txt(r)+"</p>":"")+
-   '<p class="note" id="shnote">'+sheetNote(r)+"</p>"
+   '<p class="note" id="shnote">'+sheetNote(r)+"</p>"+advBlock(r)
    :'<p class="note">Associez un radiateur à cette pièce pour la piloter (Configurer la pièce).</p>')+
    '<div class="lbl" style="margin-top:14px">Dernières 24 h</div>'+(hs&&hs.s.length>1?chart([{r,i:sheetRoom,h:hs}],{h:90,axes:false,heat:true,hours:24}):'<p class="note">Pas encore de relevé pour cette pièce.</p>')+
    '<div class="lnk" id="shh"><span>Voir l\'historique</span><span>›</span></div><div class="lnk" id="she"><span>Configurer la pièce</span><span>›</span></div>';
   if(r.rx){$("shm").onclick=e=>{const b=e.target.closest("[data-m]");if(!b)return;const m=+b.dataset.m;sendRoom(sheetRoom,stored(r,m),m,false)};
     const stp=d=>{const w=want(r),L=LIM[w.m];if(!L)return;const c=Math.min(L.hi(r),Math.max(L.lo,Math.round((w.c+d)*2)/2));S.pend[sheetRoom]={c,m:w.m,t:Date.now()};
       $("shset").textContent=f1(c)+" °C";clearTimeout(S.stepT);S.stepT=setTimeout(()=>sendRoom(sheetRoom,c,w.m,true),1200)};
-    $("shmin").onclick=()=>stp(-0.5);$("shpl").onclick=()=>stp(0.5)}
+    $("shmin").onclick=()=>stp(-0.5);$("shpl").onclick=()=>stp(0.5);advBind(r)}
   $("shx").onclick=closeSheet;$("shh").onclick=()=>{closeSheet();S.hroom=sheetRoom;show("hist")};$("she").onclick=()=>{closeSheet();editRoom(sheetRoom)};
 }
 // Order sent and not yet confirmed by the radiator: shown instead of its state.
 // Remote's rules: confort 5,5-30 ; eco 5,5-19 and at most confort - 0,5 ; hors gel 5-10.
-const LIM={0:{lo:5.5,hi:()=>30,txt:()=>"Confort : 5,5 à 30 °C."},
+const LIM={0:{lo:5.5,hi:r=>r.max!=null?r.max:30,txt:r=>"Confort : 5,5 à "+f1(r.max!=null?r.max:30)+" °C"+(r.max!=null&&r.max<30?" (température max de la pièce).":".")},
   3:{lo:5.5,hi:r=>Math.min(19,(r.tc!=null?r.tc:19)-0.5),txt:r=>"Eco : 5,5 à "+f1(Math.min(19,(r.tc!=null?r.tc:19)-0.5))+" °C (au plus confort − 0,5 °C)."},
   2:{lo:5,hi:()=>10,txt:()=>"Hors gel : 5 à 10 °C."}};
+// Advanced settings, like on the remote: maximum temperature (kept by the
+// module), power limit and open-window detection (sent to the radiator).
+function advBlock(r){if(r.max==null)return"";const o=S.adv[sheetRoom];
+  return '<details class="adv"'+(S.advOpen?" open":"")+' id="adv"><summary>Réglages avancés<span class="m">'+f1(r.max)+" °C max · "+r.pw+" % · fenêtre "+(r.win?"oui":"non")+"</span></summary>"+
+   '<div class="row" style="justify-content:space-between;margin-top:10px"><span>Température max</span><div class="step mini"><button id="axm">−</button><b id="axv">'+f1(o?o.max:r.max)+' °C</b><button class="pl" id="axp">+</button></div></div>'+
+   '<p class="note" style="margin:2px 0 10px">Plafond de la consigne confort (5,5 à 30 °C), appliqué par le module comme par la télécommande.</p>'+
+   '<div class="lbl" style="margin:0 0 6px">Limitation de puissance</div><div class="seg" id="apw">'+[55,70,100].map(v=>'<button data-v="'+v+'"'+(r.pw===v?' class="sel"':"")+">"+v+" %</button>").join("")+"</div>"+
+   '<p class="note" style="margin:6px 0 10px">Le radiateur chauffe au plus à cette part de sa puissance.</p>'+
+   '<div class="row" style="justify-content:space-between"><span>Détection fenêtre ouverte</span><label class="sw"><input type="checkbox" id="awin"'+(r.win?" checked":"")+"><span></span></label></div>"+
+   '<p class="note" style="margin:6px 0 0">Fenêtre ouverte détectée : hors gel le temps de l\'aération, puis retour au mode précédent.</p></details>'}
+function advSend(i,o){return act("piece_opts="+i+"&max="+o.max+"&pw="+o.pw+"&win="+(o.win?1:0),"Réglage envoyé au radiateur")}
+function advBind(r){if(r.max==null)return;const i=sheetRoom,cur=()=>S.adv[i]||{max:r.max,pw:r.pw,win:r.win};
+  $("adv").ontoggle=e=>S.advOpen=e.target.open;
+  const mx=d=>{const o=Object.assign({},cur());o.max=Math.min(30,Math.max(5.5,Math.round((o.max+d)*2)/2));S.adv[i]=o;$("axv").textContent=f1(o.max)+" °C";
+    clearTimeout(S.advT);S.advT=setTimeout(async()=>{await advSend(i,o);delete S.adv[i]},1200)};
+  $("axm").onclick=()=>mx(-0.5);$("axp").onclick=()=>mx(0.5);
+  $("apw").onclick=e=>{const b=e.target.closest("[data-v]");if(!b)return;advSend(i,Object.assign({},cur(),{pw:+b.dataset.v}))};
+  $("awin").onchange=e=>advSend(i,Object.assign({},cur(),{win:e.target.checked}))}
 function stored(r,m){return m===0?r.tc:m===3?r.te:r.th}
 function windowOpen(r){return r.mode===2&&(r.ordre===0||r.ordre===3)}
 function want(r){const i=S.st.rooms.indexOf(r),p=S.pend[i];if(p&&Date.now()-p.t<240000&&!(r.set===p.c&&r.mode===p.m))return p;
@@ -831,8 +857,8 @@ function demo(path){
       const ts=s.map(p=>p[1]),hrs=s.reduce((a,p)=>a+p[3]/100,0)/6;return{i,stats:{min:ts.length?Math.min(...ts):null,max:ts.length?Math.max(...ts):null,hours:+hrs.toFixed(1),share:s.length?Math.round(s.filter(p=>p[3]>0).length/s.length*100):0,kwh:+(hrs*r.watts/1000).toFixed(1)},s}})})}
   const ms=dms(),dev=(id,to,c,r,cmds,room,set,mode,power,ago)=>({id,to,name:D.names[id]||(D.rooms.find(x=>x.rx===id)?"Radiateur "+D.rooms.find(x=>x.rx===id).name:""),count:c,rssi:r,foff:12.1,cmds,room,set,mode,power,ms:ms-ago*1000});
   const devices=[dev("F11A6571","F14F8B6C",14,-56,["df","01"],20.8,21,8,100,40),dev("F14F8B6C","F11A6571",3,-62,["45"],20.4,21,8,0,300),dev("F12207B4","F14F9C21",9,-79,["df","01"],15.2,7,2,0,95),dev("F14F9C21","F12207B4",2,-74,["45"],19.1,17,3,0,1200)];
-  const room=r=>{const d=devices.find(x=>x.id===r.rx);return Object.assign({},r,{temp:d?d.room:null,set:d?d.set:null,mode:d?d.mode:null,power:d?d.power:null,ms:d?d.ms:null,rssi:d?d.rssi:null,tc:21,te:17,th:7,ordre:r.name==="Chambre 2"?0:null,silent:!d&&!!r.rx,cold:!!d&&d.room<(D.cold||5)})};
-  return Promise.resolve({now:ms,version:"0.9.2",module_id:"D04F3A7C",pending:0,keepalive:20,title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
+  const room=r=>{const d=devices.find(x=>x.id===r.rx);return Object.assign({},r,{temp:d?d.room:null,set:d?d.set:null,mode:d?d.mode:null,power:d?d.power:null,ms:d?d.ms:null,rssi:d?d.rssi:null,tc:21,te:17,th:7,max:30,pw:100,win:true,lost:false,ordre:r.name==="Chambre 2"?0:null,silent:!d&&!!r.rx,cold:!!d&&d.room<(D.cold||5)})};
+  return Promise.resolve({now:ms,version:"0.10.0",module_id:"D04F3A7C",pending:0,keepalive:20,full:true,title:D.title,interval:D.interval,preset:D.preset,presets:["E3 : 868,35 MHz, 38,4 kBd","868,30 MHz, 38,4 kBd","868,35 MHz, 19,2 kBd","868,30 MHz, 9,6 kBd","868,30 MHz, 4,8 kBd"],crc:D.crc,tx:D.tx,emitter:D.e,target:D.r,result:D.result,testing:false,auth:D.auth||false,cold:D.cold||5,time_ok:true,mqtt:{enabled:!!D.mq,host:D.mq||"",port:8883,user:"chauffage",has_pass:!!D.mq,connected:!!D.mq},ctrl:"F14F3A7C",pairing:D.pairing||0,pair_left:97,paired:D.paired||"",corr:46.2,valid:D.seq-1,other:1,buffered:D.seq,capacity:400,last:D.seq,hist_used:420,hist_capacity:3000,
     devices,rooms:D.rooms.map(room),names:D.names,module:{name:"lvi",uptime:108000,heap:118000,wifi:{ssid:"Maison",rssi:-58,ip:"192.168.1.43"},mac:"A0:B7:65:12:34:56",ha:false,maj:{etat:2,actuelle:"0.6.2",derniere:"0.7.0",resume:"Pilotage depuis l'Accueil",lien:"",progression:0,auto:true,depot:"fquillerier/esphome-clevertouch-radio",choix:true,erreur:""}}})}
 // ---------- start
 const q=new URLSearchParams(location.search);

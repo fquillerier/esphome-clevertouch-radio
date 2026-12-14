@@ -76,8 +76,44 @@ void temps_default(RoomTemps &rt);
 int mode_slot(uint8_t mode);
 // Stores `tenths` for the mode's slot, after the rules (confort lowered: eco
 // follows); returns what is stored.
-int16_t set_mode_temp(RoomTemps &rt, size_t room, uint8_t mode, int16_t tenths);
+// `max_c10`: the room's maximum temperature (caps confort, and eco below it).
+int16_t set_mode_temp(RoomTemps &rt, size_t room, uint8_t mode, int16_t tenths, int16_t max_c10 = 300);
 int16_t mode_temp(const RoomTemps &rt, size_t room, uint8_t mode);
+
+// Advanced settings per room, like those of the remote with advanced settings.
+// The power limit (55, 70 or 100 %) and the open-window detection go to the
+// radiator in each report; the maximum temperature (5.5-30 °C) stays in the
+// module, like on the remote, which only caps the setpoints it offers.
+struct RoomOpts {
+  int16_t max_c10{300};
+  uint8_t power{100};
+  uint8_t window{1};
+};
+struct RoomOptsStore {
+  uint8_t full{1};  // 1: reports with these settings (5B layout); 0: short reports
+  RoomOpts r[12]{};
+};
+// 55, 70 or 100: the remote's choices, the nearest one.
+uint8_t power_step(int pct);
+// Stores the maximum (rounded to 0.5, 5.5-30) and caps the room's confort and
+// eco temperatures to it; returns what is stored.
+int16_t set_max_temp(RoomTemps &rt, RoomOpts &o, size_t room, int16_t tenths);
+
+// A receiver that no longer hears its master reports every minute instead of
+// every 3 (its LED blinks fast), about 68 minutes after the last contact.
+// Spontaneous reports only (not the answers to the module): frames less than
+// 5 s apart are one report (it sends each three times).
+class LinkWatch {
+ public:
+  void report(uint32_t now_ms, bool answer);
+  bool lost() const { return this->lost_; }
+
+ protected:
+  uint32_t last_ms_{0};   // last spontaneous report
+  uint32_t burst_ms_{0};  // last frame (any)
+  uint8_t short_gaps_{0};
+  bool lost_{false};
+};
 
 struct RoomsStore {
   uint8_t n{0};
@@ -145,6 +181,7 @@ class History {
 struct RoomAlert {
   bool silent{false};
   bool cold{false};
+  bool lost{false};  // the radiator signals a lost link (LinkWatch)
 };
 RoomAlert room_alert(bool configured, bool heard, uint32_t age_ms, bool has_temp, float temp_c, float cold_c,
                      uint32_t uptime_ms, uint32_t silent_ms);

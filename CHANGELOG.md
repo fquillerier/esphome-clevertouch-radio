@@ -5,6 +5,26 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.10.0
+- **Réglages avancés par pièce** (fiche de la pièce › Réglages avancés), comme
+  la télécommande à réglages avancés (5B ECOD) :
+  - **détection fenêtre ouverte** (oui par défaut) : envoyée au radiateur
+    (champ `bb`, 81 = active, 80 = désactivée) ;
+  - **limitation de puissance** 55, 70 ou 100 % : envoyée au radiateur (champ
+    `e1 00 pp 00 00`) ;
+  - **température max** (5,5 à 30 °C) : plafond de la consigne confort, appliqué
+    par le module, comme la télécommande, qui ne la transmet pas.
+- Les envois du module reprennent la trame complète de cette télécommande, à
+  l'octet près (vérifié sur ses trames du 14/12/2026). Plus › Pièces › « Envoyer
+  les réglages avancés » revient aux trames courtes de la télécommande simple.
+- **Liaison perdue** : quand un radiateur passe à un rapport par minute (au
+  lieu de toutes les 3 minutes), alerte dans l'Accueil et dans Home Assistant
+  (« liaison perdue »), et le module lui renvoie aussitôt son état.
+- L'écoute décode ces réglages : « limite de puissance 70 % », « détection
+  fenêtre active ».
+- Correction : supprimer une pièce décale aussi les températures et réglages
+  des pièces suivantes.
+
 ## 0.9.2
 - Liaison entretenue : intervalle **réglable** (Plus › Pièces : 5, 10, 15, 20,
   30 min ou jamais), **20 min par défaut** (un tiers du délai d'environ une

@@ -279,13 +279,15 @@ int mode_slot(uint8_t mode) {
 
 static int16_t eco_max(int16_t confort) { return confort - 5 < 190 ? (int16_t) (confort - 5) : (int16_t) 190; }
 
-int16_t set_mode_temp(RoomTemps &rt, size_t room, uint8_t mode, int16_t tenths) {
+int16_t set_mode_temp(RoomTemps &rt, size_t room, uint8_t mode, int16_t tenths, int16_t max_c10) {
   int slot = mode_slot(mode);
   if (room >= 12 || slot < 0)
     return 0;
   int16_t *r = rt.t[room];
+  if (max_c10 < 55 || max_c10 > 300)
+    max_c10 = 300;
   if (slot == SLOT_CONFORT) {
-    r[SLOT_CONFORT] = clamp_half(tenths, 55, 300);
+    r[SLOT_CONFORT] = clamp_half(tenths, 55, max_c10);
     int16_t hi = eco_max(r[SLOT_CONFORT]);
     r[SLOT_ECO] = clamp_half(r[SLOT_ECO], hi < 55 ? hi : 55, hi);
   } else if (slot == SLOT_ECO) {
@@ -295,6 +297,39 @@ int16_t set_mode_temp(RoomTemps &rt, size_t room, uint8_t mode, int16_t tenths) 
     r[SLOT_HORS_GEL] = clamp_half(tenths, 50, 100);
   }
   return r[slot];
+}
+
+uint8_t power_step(int pct) {
+  if (pct < 63)
+    return 55;
+  return pct < 85 ? 70 : 100;
+}
+
+int16_t set_max_temp(RoomTemps &rt, RoomOpts &o, size_t room, int16_t tenths) {
+  o.max_c10 = clamp_half(tenths, 55, 300);
+  if (room < 12 && rt.t[room][SLOT_CONFORT] > o.max_c10)
+    set_mode_temp(rt, room, 0x00, o.max_c10, o.max_c10);
+  return o.max_c10;
+}
+
+void LinkWatch::report(uint32_t now_ms, bool answer) {
+  bool same = this->burst_ms_ != 0 && now_ms - this->burst_ms_ < 5000;
+  this->burst_ms_ = now_ms;
+  if (same || answer)
+    return;
+  if (this->last_ms_ != 0) {
+    uint32_t gap = now_ms - this->last_ms_;
+    if (gap < 100000) {
+      if (this->short_gaps_ < 255)
+        this->short_gaps_++;
+    } else if (gap > 150000) {
+      this->short_gaps_ = 0;
+      this->lost_ = false;
+    }
+    if (this->short_gaps_ >= 2)
+      this->lost_ = true;
+  }
+  this->last_ms_ = now_ms;
 }
 
 int16_t mode_temp(const RoomTemps &rt, size_t room, uint8_t mode) {
