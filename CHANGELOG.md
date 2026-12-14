@@ -5,6 +5,14 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.10.1
+- Les envois complets du module se présentent comme la **télécommande
+  bidirectionnelle** (`8e 0a 24 17`) et non plus comme la 5B ECOD
+  (`8e 0a 24 5f`). Observé le 14/12/2026 : un récepteur appairé à la 5B ECOD
+  (télécommande sans retour) n'envoie plus aucun rapport. Le module a besoin de
+  ces rapports (température, état, confirmation des ordres). La limitation de
+  puissance et la détection fenêtre ouverte restent envoyées.
+
 ## 0.10.0
 - **Réglages avancés par pièce** (fiche de la pièce › Réglages avancés), comme
   la télécommande à réglages avancés (5B ECOD) :

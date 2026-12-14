@@ -214,14 +214,16 @@ int main() {
     std::vector<uint8_t> p55 = hex("2a d03a135e c6 d0e00635 8d 00 01 04 8a 02 96 00 4b 03 2b 3b 00 8e 0a 24 5f 45 00 "
                                    "00 e1 00 37 00 00 0e 00 bb 80 00 00 f5 9c");
     auto body = [](const std::vector<uint8_t> &f) { return std::vector<uint8_t>(f.begin() + 1, f.end()); };
-    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x341, 0x296, 0, true, 100, false) == body(off),
+    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x341, 0x296, 0, true, 100, false, 0x5f) == body(off),
           "full report, window off");
-    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x343, 0x296, 0, true, 100, true) == body(on),
+    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x343, 0x296, 0, true, 100, true, 0x5f) == body(on),
           "full report, window on");
-    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x330, 0x296, 0, true, 70, false) == body(p70),
+    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x330, 0x296, 0, true, 70, false, 0x5f) == body(p70),
           "full report 70 %%");
-    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x32b, 0x296, 0, true, 55, false) == body(p55),
+    CHECK(build_report_full(0xd03a135e, 0xd0e00635, 0x32b, 0x296, 0, true, 55, false, 0x5f) == body(p55),
           "full report 55 %%");
+    std::vector<uint8_t> mine = build_report_full(0xd04fb7d8, 0xd0e00635, 0x341, 0x296, 0, true, 100, false);
+    CHECK(mine[25] == 0x17 && mine[23] == 0x0a, "module: bidirectional remote kind (8e .. 17)");
     Decoded a = decode(on), b = decode(p70);
     CHECK(a.has_window && a.window && a.has_limit && a.limit_pct == 100 && !a.has_power, "decode window on");
     CHECK(b.has_window && !b.window && b.limit_pct == 70, "decode limit 70");

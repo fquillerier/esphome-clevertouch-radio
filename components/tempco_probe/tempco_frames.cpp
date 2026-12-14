@@ -344,7 +344,7 @@ std::vector<uint8_t> build_report(uint32_t from, uint32_t to, uint16_t room_f10,
 }
 
 std::vector<uint8_t> build_report_full(uint32_t from, uint32_t to, uint16_t room_f10, uint16_t set_f10, uint8_t mode,
-                                       bool ask, uint8_t power_pct, bool window) {
+                                       bool ask, uint8_t power_pct, bool window, uint8_t kind) {
   std::vector<uint8_t> e;
   put_u32(e, from);
   e.push_back(0xc6);
@@ -352,7 +352,7 @@ std::vector<uint8_t> build_report_full(uint32_t from, uint32_t to, uint16_t room
   e.insert(e.end(), {0x8d, 0x00, (uint8_t) (ask ? 0x01 : 0x00), 0x04});
   e.insert(e.end(), {0x8a, (uint8_t) (set_f10 >> 8), (uint8_t) (set_f10 & 0xff), mode});
   e.insert(e.end(), {0x4b, (uint8_t) (room_f10 >> 8), (uint8_t) (room_f10 & 0xff)});
-  e.insert(e.end(), {0x3b, 0x00, 0x8e, 0x0a, 0x24, 0x5f, 0x45, 0x00, 0x00});
+  e.insert(e.end(), {0x3b, 0x00, 0x8e, 0x0a, 0x24, kind, 0x45, 0x00, 0x00});
   e.insert(e.end(), {0xe1, 0x00, power_pct, 0x00, 0x00, 0x0e, 0x00});
   e.insert(e.end(), {0xbb, (uint8_t) (window ? 0x81 : 0x80), 0x00, 0x00});
   add_crc(e);
