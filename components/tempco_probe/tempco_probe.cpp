@@ -31,7 +31,10 @@ static const uint32_t SUMMARY_LOG_MS = 300000;
 // Pairing: the E3 beacons once a second and accepts a join request ~530 ms
 // after it (docs/PROTOCOL.md, Pairing).
 static const uint32_t PAIRING_MS = 120000;
-static const uint32_t ACCEPT_DELAY_MS = 530;
+static const uint32_t ACCEPT_DELAY_MS = 530;  // Touch E3
+// The Deco/Delta remote accepts ~90 ms after the join request, and once more
+// after the receiver's 01.
+static const uint32_t D0_ACCEPT_MS = 80;
 // History saved in flash at most this often (and on shutdown).
 static const uint32_t HIST_SAVE_MS = 1800000;
 // A radiator not heard for this long is "silent" (they report every 2.5-4 min).
@@ -275,11 +278,15 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
     // Deco/Delta receivers (one-way): they repeat their request until accepted,
     // then confirm with 01.
     if (cmd == 0x01) {
+      // Like the remote: accept once more, then the room's report.
+      this->send_(build_accept(d0_id, from));
+      uint32_t rx = from;
       this->finish_pairing_(true);
+      this->set_timeout("pair_report", 150, [this, rx]() { this->after_pairing_(rx); });
     } else if (cmd == 0x00 && now - this->pair_acc_ms_ > 1000) {
       this->pair_acc_ms_ = now;
       std::vector<uint8_t> acc = build_accept(d0_id, from);
-      this->set_timeout("accept", ACCEPT_DELAY_MS, [this, acc]() { this->send_(acc); });
+      this->set_timeout("accept", D0_ACCEPT_MS, [this, acc]() { this->send_(acc); });
     }
   } else if (this->pair_ == PAIR_BEACON && cmd == 0x00 && to_us && from != this->ctrl_id_ && from != d0_id) {
     // Join request: accept it like the E3, ~530 ms later, as the ID it answered.
@@ -290,10 +297,10 @@ void TempcoProbe::on_packet(const std::vector<uint8_t> &packet, float freq_offse
     this->pair_acc_ms_ = now;
     this->pair_polled_ = false;
     std::vector<uint8_t> acc = build_accept(to, from);
-    this->set_timeout("accept", ACCEPT_DELAY_MS, [this, acc]() { this->send_(acc); });
+    uint32_t delay = to == d0_id ? D0_ACCEPT_MS : ACCEPT_DELAY_MS;
+    this->set_timeout("accept", delay, [this, acc]() { this->send_(acc); });
     this->set_result_("Appairage : " + id_text(from) + " demande à rejoindre, acceptation envoyée…");
-    ESP_LOGI(TAG, "appairage : demande de %s, acceptation dans %u ms", id_text(from).c_str(),
-             (unsigned) ACCEPT_DELAY_MS);
+    ESP_LOGI(TAG, "appairage : demande de %s, acceptation dans %u ms", id_text(from).c_str(), (unsigned) delay);
   } else if (this->pair_ == PAIR_BEACON && cmd == 0x01 && !to_us && !is_broadcast(from)) {
     ESP_LOGI(TAG, "appairage : %s est passé en mode appairage (ancien contrôleur %s)", id_text(from).c_str(),
              id_text(to).c_str());
@@ -1109,6 +1116,18 @@ void TempcoProbe::finish_pairing_(bool confirmed) {
            id_text(this->pair_as_).c_str());
 }
 
+void TempcoProbe::after_pairing_(uint32_t rx) {
+  std::lock_guard<std::recursive_mutex> lock(this->mu_);
+  for (size_t i = 0; i < this->rooms_.n && i < 12; i++) {
+    if (this->rooms_.rooms[i].rx_id != rx)
+      continue;
+    // The room's last order, else confort: the receiver has no mode yet (08).
+    this->room_command(i, this->last_order_[i] != 0xff ? this->last_order_[i] : 0x00);
+    return;
+  }
+  this->queue_poll_(rx, 0);  // not in a room yet: just its state
+}
+
 void TempcoProbe::pairing_tick_() {
   if (this->pair_ == PAIR_NONE)
     return;
@@ -1121,11 +1140,14 @@ void TempcoProbe::pairing_tick_() {
     }
     if (this->pair_last_beacon_ms_ == 0 || now - this->pair_last_beacon_ms_ >= 1000) {
       this->pair_last_beacon_ms_ = now;
-      // Without the Touch E3 form (f1, odd n), only the d0 form (even n).
-      if (!this->f1_beacons_ && (this->beacon_n_ & 1))
-        this->beacon_n_ = this->beacon_n_ == 255 ? 2 : this->beacon_n_ + 1;
-      this->send_(build_beacon(this->ctrl_id_, this->beacon_n_));
-      this->beacon_n_ = this->beacon_n_ == 255 ? 1 : this->beacon_n_ + 1;
+      if (this->f1_beacons_) {
+        // Touch E3 beacons (option).
+        this->send_(build_beacon(this->ctrl_id_, this->beacon_n_));
+        this->beacon_n_ = this->beacon_n_ == 255 ? 1 : this->beacon_n_ + 1;
+      } else {
+        // The call of the Deco/Delta remotes.
+        this->send_(build_call(0xd0000000 | (this->ctrl_id_ & 0x00ffffff)));
+      }
     }
     return;
   }

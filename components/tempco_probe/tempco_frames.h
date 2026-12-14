@@ -80,6 +80,9 @@ std::vector<uint8_t> build_poll(uint32_t from, uint32_t to);
 // Pairing (docs/PROTOCOL.md, Pairing), same conventions (no length byte, with
 // the CRC). Beacon n: odd "ctrl -> f1 10 00 n", even "d0.. -> d0 00 00 n".
 std::vector<uint8_t> build_beacon(uint32_t ctrl, uint8_t n);
+// Pairing call of the Deco/Delta remotes, once a second while pairing:
+// "<from> c6 d0000000 00 00" (a receiver in pairing mode answers "00 00").
+std::vector<uint8_t> build_call(uint32_t from);
 // The controller's answer to a join request (00 00) from `radiator`.
 std::vector<uint8_t> build_accept(uint32_t ctrl, uint32_t radiator);
 // Tenths of °F (the protocol's unit) from °C, rounded.

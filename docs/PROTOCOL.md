@@ -218,6 +218,20 @@ An unpaired radiator was seen sending `0f <radiator> c6 00ffffff 01 00 0a 47`
 (an acknowledgement-like frame to a broadcast address), probably on entering
 pairing mode or on power-up. It sends no `df` reports before it is paired.
 
+### Deco/Delta remotes (LVI Epok receivers)
+
+Captured on 14/12/2026 (bidirectional remote `d03a4ce9`, receiver `d0e00635`):
+
+    remote   -> d0000000  00 00          once a second (0d d03a4ce9 c6 d0000000 00 00 91 85)
+    receiver -> remote    00 00          ~30 ms after a call, once in pairing mode
+    remote   -> receiver  01 00          ~90 ms later
+    receiver -> remote    01 00
+    remote   -> receiver  01 00          a second time
+    receiver -> remote    01 00
+    remote   -> receiver  8d ... mode 08, then the receiver's first df
+
+The receiver (5 s on its button, LED slow orange) ignored the Touch E3 beacons.
+
 ## Open-window detection
 
 Tested on one radiator by opening a door: when the room cooled quickly it went

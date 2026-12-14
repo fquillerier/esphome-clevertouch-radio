@@ -186,6 +186,8 @@ class TempcoProbe : public Component, public cc1101::CC1101Listener {
   void sample_tick_();
   void pairing_tick_();
   void finish_pairing_(bool confirmed);
+  // Right after pairing: the room's report (or a poll), like the remote.
+  void after_pairing_(uint32_t rx);
   void mqtt_tick_();
   void load_history_();
   uint32_t epoch_min_();

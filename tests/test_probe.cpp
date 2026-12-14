@@ -230,6 +230,15 @@ int main() {
     CHECK(describe(p70).find("limite de puissance 70 %") != std::string::npos, "%s", describe(p70).c_str());
   }
 
+  // Pairing by the bidirectional remote (14/12/2026): its call and its accept.
+  {
+    std::vector<uint8_t> call = hex("0d d03a4ce9 c6 d0000000 00 00 91 85");
+    std::vector<uint8_t> acc = hex("0d d03a4ce9 c6 d0e00635 01 00 01 45");
+    CHECK(build_call(0xd03a4ce9) == std::vector<uint8_t>(call.begin() + 1, call.end()), "remote pairing call");
+    CHECK(build_accept(0xd03a4ce9, 0xd0e00635) == std::vector<uint8_t>(acc.begin() + 1, acc.end()),
+          "remote pairing accept");
+  }
+
   printf("%d checks, %d failed\n", g_checks, g_failed);
   return g_failed == 0 ? 0 : 1;
 }

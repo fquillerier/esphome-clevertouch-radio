@@ -5,6 +5,14 @@ Chaque envoi sur `main` publie la version `v<version>` sur GitHub, avec le
 fichier `manifest.json` que le module lit pour proposer la mise à jour.
 Pour publier une nouvelle version : augmenter ce numéro et ajouter sa section ici.
 
+## 0.11.0
+- **Appairage comme la télécommande Deco/Delta** (capture du 14/12/2026) : le
+  module appelle une fois par seconde avec `<module> c6 d0000000 00 00` (au lieu
+  des balises Touch E3, ignorées par le récepteur), accepte la demande du
+  récepteur en 80 ms (`01 00`), l'accepte une seconde fois après sa
+  confirmation, puis lui envoie aussitôt le rapport de la pièce (son dernier
+  ordre, sinon confort). Les balises Touch E3 restent en option.
+
 ## 0.10.2
 - Appairage : appels au format **D0 seulement** par défaut (comme les
   télécommandes Deco/Delta), une fois par seconde. Les appels au format Touch E3

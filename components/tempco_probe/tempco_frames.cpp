@@ -292,6 +292,16 @@ std::vector<uint8_t> build_beacon(uint32_t ctrl, uint8_t n) {
   return e;
 }
 
+std::vector<uint8_t> build_call(uint32_t from) {
+  std::vector<uint8_t> e;
+  put_u32(e, from);
+  e.push_back(0xc6);
+  put_u32(e, 0xd0000000);
+  e.insert(e.end(), {0x00, 0x00});
+  add_crc(e);
+  return e;
+}
+
 std::vector<uint8_t> build_accept(uint32_t ctrl, uint32_t radiator) {
   std::vector<uint8_t> e;
   put_u32(e, ctrl);
